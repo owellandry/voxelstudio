@@ -140,7 +140,12 @@ pub fn tool_rail_button(
 
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(7), bg);
-    painter.rect_stroke(rect, CornerRadius::same(7), stroke, egui::StrokeKind::Inside);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(7),
+        stroke,
+        egui::StrokeKind::Inside,
+    );
 
     painter.text(
         rect.center() - egui::vec2(0.0, 2.0),

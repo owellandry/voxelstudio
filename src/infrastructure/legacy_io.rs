@@ -27,13 +27,17 @@ pub fn load_vxst(path: &Path) -> Result<VoxelProject, String> {
         project.palette = pal;
     }
     if project.parts.is_empty() {
-        project.parts.push(VoxelPart::new(1, "Modelo", [16, 16, 16]));
+        project
+            .parts
+            .push(VoxelPart::new(1, "Modelo", [16, 16, 16]));
         project.active_part_idx = 0;
     } else if project.active_part_idx >= project.parts.len() {
         project.active_part_idx = 0;
     }
     if project.animations.is_empty() {
-        project.animations.push(AnimationClip::new(1, "Animación 1"));
+        project
+            .animations
+            .push(AnimationClip::new(1, "Animación 1"));
         project.active_anim_idx = 0;
     } else if project.active_anim_idx >= project.animations.len() {
         project.active_anim_idx = 0;
@@ -92,7 +96,13 @@ pub fn export_obj_mtl(obj_path: &Path, project: &VoxelProject) -> Result<(), Str
         let safe_name: String = part
             .name
             .chars()
-            .map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' })
+            .map(|c| {
+                if c.is_alphanumeric() || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         writeln!(w, "o {safe_name}").map_err(|e| e.to_string())?;
 
@@ -306,8 +316,7 @@ pub fn import_vox(vox_path: &Path) -> Result<VoxelProject, String> {
 
     while pos + 12 <= data.len() {
         let id = &data[pos..pos + 4];
-        let content_size =
-            u32::from_le_bytes(data[pos + 4..pos + 8].try_into().unwrap()) as usize;
+        let content_size = u32::from_le_bytes(data[pos + 4..pos + 8].try_into().unwrap()) as usize;
         let _children_size =
             u32::from_le_bytes(data[pos + 8..pos + 12].try_into().unwrap()) as usize;
         pos += 12;

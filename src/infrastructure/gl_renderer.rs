@@ -1,6 +1,6 @@
 use crate::domain::entities::voxel::VoxelProject;
 use crate::domain::ports::viewport_renderer::RenderOverlayState;
-use crate::domain::services::mesher::{build_part_mesh, VoxelVertex};
+use crate::domain::services::mesher::{VoxelVertex, build_part_mesh};
 use bytemuck::{Pod, Zeroable};
 use eframe::glow::{self, HasContext};
 use glam::{Mat3, Mat4, Vec3};
@@ -592,22 +592,45 @@ fn push_transformed_box(
     color: [f32; 4],
 ) {
     let corners = [
-        mat.transform_point3(Vec3::new(min.x, min.y, min.z)).to_array(),
-        mat.transform_point3(Vec3::new(max.x, min.y, min.z)).to_array(),
-        mat.transform_point3(Vec3::new(max.x, max.y, min.z)).to_array(),
-        mat.transform_point3(Vec3::new(min.x, max.y, min.z)).to_array(),
-        mat.transform_point3(Vec3::new(min.x, min.y, max.z)).to_array(),
-        mat.transform_point3(Vec3::new(max.x, min.y, max.z)).to_array(),
-        mat.transform_point3(Vec3::new(max.x, max.y, max.z)).to_array(),
-        mat.transform_point3(Vec3::new(min.x, max.y, max.z)).to_array(),
+        mat.transform_point3(Vec3::new(min.x, min.y, min.z))
+            .to_array(),
+        mat.transform_point3(Vec3::new(max.x, min.y, min.z))
+            .to_array(),
+        mat.transform_point3(Vec3::new(max.x, max.y, min.z))
+            .to_array(),
+        mat.transform_point3(Vec3::new(min.x, max.y, min.z))
+            .to_array(),
+        mat.transform_point3(Vec3::new(min.x, min.y, max.z))
+            .to_array(),
+        mat.transform_point3(Vec3::new(max.x, min.y, max.z))
+            .to_array(),
+        mat.transform_point3(Vec3::new(max.x, max.y, max.z))
+            .to_array(),
+        mat.transform_point3(Vec3::new(min.x, max.y, max.z))
+            .to_array(),
     ];
     const EDGES: [(usize, usize); 12] = [
-        (0, 1), (1, 2), (2, 3), (3, 0),
-        (4, 5), (5, 6), (6, 7), (7, 4),
-        (0, 4), (1, 5), (2, 6), (3, 7),
+        (0, 1),
+        (1, 2),
+        (2, 3),
+        (3, 0),
+        (4, 5),
+        (5, 6),
+        (6, 7),
+        (7, 4),
+        (0, 4),
+        (1, 5),
+        (2, 6),
+        (3, 7),
     ];
     for (a, b) in EDGES {
-        lines.push(LineVertex { position: corners[a], color });
-        lines.push(LineVertex { position: corners[b], color });
+        lines.push(LineVertex {
+            position: corners[a],
+            color,
+        });
+        lines.push(LineVertex {
+            position: corners[b],
+            color,
+        });
     }
 }

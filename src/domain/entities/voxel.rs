@@ -476,7 +476,12 @@ impl VoxelProject {
     }
 
     pub fn duplicate_active_part(&mut self) -> Option<usize> {
-        let src = self.active_part()?.clone();
+        let id = self.parts.get(self.active_part_idx)?.id;
+        self.duplicate_part(id)
+    }
+
+    pub fn duplicate_part(&mut self, part_id: u64) -> Option<usize> {
+        let src = self.parts.iter().find(|p| p.id == part_id)?.clone();
         let id = self.next_part_id;
         self.next_part_id += 1;
         let mut copy = src;
@@ -489,10 +494,20 @@ impl VoxelProject {
     }
 
     pub fn remove_active_part(&mut self) -> bool {
-        if self.parts.len() <= 1 || self.active_part_idx >= self.parts.len() {
+        let Some(id) = self.parts.get(self.active_part_idx).map(|p| p.id) else {
+            return false;
+        };
+        self.remove_part(id)
+    }
+
+    pub fn remove_part(&mut self, part_id: u64) -> bool {
+        let Some(idx) = self.parts.iter().position(|p| p.id == part_id) else {
+            return false;
+        };
+        if self.parts.len() <= 1 {
             return false;
         }
-        let removed_id = self.parts[self.active_part_idx].id;
+        let removed_id = self.parts[idx].id;
         let child_ids: Vec<u64> = self
             .parts
             .iter()
@@ -502,12 +517,14 @@ impl VoxelProject {
         for cid in child_ids {
             self.set_part_parent(cid, None);
         }
-        self.parts.remove(self.active_part_idx);
+        self.parts.remove(idx);
         for clip in &mut self.animations {
             clip.tracks.retain(|t| t.part_id != removed_id);
         }
-        if self.active_part_idx >= self.parts.len() {
+        if self.active_part_idx == idx {
             self.active_part_idx = self.parts.len() - 1;
+        } else if self.active_part_idx > idx {
+            self.active_part_idx -= 1;
         }
         true
     }

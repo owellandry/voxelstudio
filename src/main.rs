@@ -3,6 +3,7 @@
 mod application;
 mod domain;
 mod infrastructure;
+mod mcp;
 mod routes;
 mod shared;
 mod ui;
@@ -10,7 +11,30 @@ mod ui;
 use eframe::egui;
 use ui::app::VoxelStudioApp;
 
-fn main() -> eframe::Result<()> {
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        print_help();
+        return;
+    }
+
+    if is_mcp_mode(&args) {
+        let project = project_arg(&args);
+        if let Err(err) = mcp::run(project.as_deref().map(std::path::Path::new)) {
+            eprintln!("MCP server error: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if let Err(err) = run_gui() {
+        eprintln!("VoxelStudio error: {err}");
+        std::process::exit(1);
+    }
+}
+
+fn run_gui() -> eframe::Result<()> {
     let boot = routes::bootstrap_kernel();
 
     let options = eframe::NativeOptions {
@@ -30,15 +54,62 @@ fn main() -> eframe::Result<()> {
     )
 }
 
+fn is_mcp_mode(args: &[String]) -> bool {
+    args.iter()
+        .any(|a| a == "mcp" || a == "--mcp" || a == "--stdio")
+}
+
+fn project_arg(args: &[String]) -> Option<String> {
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--project" => return args.get(i + 1).cloned(),
+            _ => {}
+        }
+        if let Some(rest) = args[i].strip_prefix("--project=") {
+            if !rest.is_empty() {
+                return Some(rest.to_string());
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn print_help() {
+    println!(
+        "{}",
+        r#"VoxelStudio 0.1.0 - Voxel Art and Character Modeling Studio
+
+Usage:
+  voxelstudio                         Open the GUI
+  voxelstudio mcp                     Run the MCP server on stdio (JSON-RPC 2.0)
+  voxelstudio --mcp                   Same as above
+  voxelstudio mcp --project <path>    Start with a .vxst, .vxls or .vox file
+
+MCP tools:
+  voxel_create_project, voxel_generate, voxel_edit, voxel_add_part,
+  voxel_set_parent, voxel_transform_part, voxel_duplicate_part,
+  voxel_remove_part, voxel_get_project, voxel_export, voxel_import,
+  voxel_undo, voxel_redo
+
+Examples:
+  voxelstudio mcp
+  voxelstudio mcp --project assets/templates/personaje_base.vxls
+  echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | voxelstudio mcp
+"#
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use domain::entities::voxel::{VoxelPart, VoxelProject};
     use domain::ports::project_repository::ProjectRepositoryPort;
     use domain::services::{mesher, raycaster, sculpt_ops};
+    use glam::Vec3;
     use infrastructure::{repository_fs::FsProjectRepository, vxls_codec};
     use shared::types::MirrorAxes;
-    use glam::Vec3;
 
     #[test]
     fn test_vxls_template_loads_and_compresses() {

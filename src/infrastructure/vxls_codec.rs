@@ -1,9 +1,9 @@
 use crate::domain::entities::animation::{AnimationClip, PartKeyframe, PartTrack};
 use crate::domain::entities::voxel::{VoxelPart, VoxelProject};
 use crate::shared::types::Interpolation;
+use flate2::Compression;
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
-use flate2::Compression;
 use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
 
@@ -233,7 +233,11 @@ pub fn decode_vxls(bytes: &[u8]) -> Result<VoxelProject, String> {
         let flags = read_u8(&mut cur)?;
         let visible = (flags & 1) != 0;
         let locked = (flags & 2) != 0;
-        let size = [read_i32(&mut cur)?, read_i32(&mut cur)?, read_i32(&mut cur)?];
+        let size = [
+            read_i32(&mut cur)?,
+            read_i32(&mut cur)?,
+            read_i32(&mut cur)?,
+        ];
         let offset = read_f32_3(&mut cur)?;
         let pivot = read_f32_3(&mut cur)?;
         let rotation_deg = read_f32_3(&mut cur)?;

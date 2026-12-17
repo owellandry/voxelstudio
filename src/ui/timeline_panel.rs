@@ -291,8 +291,8 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     if let Some(p) = resp.interact_pointer_pos() {
                         if p.x >= tracks_x0 - 6.0 {
                             if resp.clicked() && p.y > full_rect.min.y + ruler_h {
-                                let row_idx = ((p.y - (full_rect.min.y + ruler_h)) / row_h)
-                                    .floor() as usize;
+                                let row_idx =
+                                    ((p.y - (full_rect.min.y + ruler_h)) / row_h).floor() as usize;
                                 if let (Some(part), Some(clip)) = (
                                     app.studio.project.parts.get(row_idx),
                                     app.studio.project.active_animation(),
@@ -310,8 +310,8 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                 }
                             }
                             app.anim.playing = false;
-                            app.anim.frame = clicked_kf_frame
-                                .unwrap_or_else(|| x_to_frame(p.x).round());
+                            app.anim.frame =
+                                clicked_kf_frame.unwrap_or_else(|| x_to_frame(p.x).round());
                         } else if resp.clicked() && p.y > full_rect.min.y + ruler_h {
                             let row_idx =
                                 ((p.y - (full_rect.min.y + ruler_h)) / row_h).floor() as usize;
@@ -428,8 +428,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                     Interpolation::Linear => Color32::from_rgb(80, 205, 255),
                                     Interpolation::Step => Color32::from_rgb(190, 120, 255),
                                 };
-                                let is_curr =
-                                    is_active && kf.frame == app.anim.current_frame_u32();
+                                let is_curr = is_active && kf.frame == app.anim.current_frame_u32();
                                 painter.add(egui::Shape::convex_polygon(
                                     pts,
                                     col,
@@ -449,7 +448,10 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
 
                 let px = frame_to_x(app.anim.frame);
                 painter.line_segment(
-                    [Pos2::new(px, full_rect.min.y), Pos2::new(px, full_rect.max.y)],
+                    [
+                        Pos2::new(px, full_rect.min.y),
+                        Pos2::new(px, full_rect.max.y),
+                    ],
                     Stroke::new(2.0_f32, Color32::from_rgb(240, 82, 86)),
                 );
                 painter.circle_filled(

@@ -45,3 +45,117 @@ Estudio 3D en **Rust** dedicado exclusivamente al **modelado Voxel Art y creaci�
 ```powershell
 cargo run --release
 ```
+
+## Servidor MCP para IA
+
+VoxelStudio incluye un servidor **MCP (Model Context Protocol)** sobre **stdio** usando JSON-RPC 2.0. Cualquier cliente MCP (por ejemplo, un asistente de IA) puede lanzar el binario y usar herramientas para crear, generar, editar, inspeccionar y exportar proyectos sin abrir la interfaz gráfica. El servidor es *headless*: no abre ventana y mantiene un solo proyecto en memoria por proceso.
+
+> `stdout` se reserva exclusivamente para el protocolo MCP. Los logs y errores van a `stderr`.
+
+### Ejecutar
+
+```powershell
+# Modo desarrollo
+cargo run -- mcp
+
+# Binario release ya compilado
+cargo build --release
+.\target\release\voxelstudio.exe mcp
+
+# Arrancar con un proyecto existente
+.\target\release\voxelstudio.exe mcp --project assets\templates\personaje_base.vxls
+```
+
+También acepta `--mcp` o `--stdio`, y `--project <ruta>` / `--project=<ruta>`.
+
+### Configurar un cliente MCP
+
+Ejemplo genérico de configuración (ruta real al binario):
+
+```json
+{
+  "mcpServers": {
+    "voxelstudio": {
+      "command": "C:\\Users\\owell\\Pictures\\bimopi\\voxelstudio\\target\\release\\voxelstudio.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Para usar el proyecto desde la raíz sin compilar release, `command` puede ser `cargo` y `args` `["run", "--", "mcp"]`, pero es más lento.
+
+### Herramientas disponibles
+
+| Herramienta | Para qué sirve |
+|---|---|
+| `voxel_create_project` | Crea un proyecto con plantilla `blank`, `prop` o `humanoid`. |
+| `voxel_generate` | Genera una primitiva (`box`, `sphere`, `ellipsoid`, `cylinder`, `cone`, `pyramid`) en una parte, creándola si no existe. Soporta `hollow` y `mirror`. |
+| `voxel_edit` | Edita vóxeles con `set`, `clear`, `paint`, `fill`, `box` o `brush` (modos `add`, `paint`, `erase`). |
+| `voxel_add_part` | Añade una parte con nombre, tamaño, offset y padre opcional. |
+| `voxel_set_parent` | Reasigna el padre de una parte o la convierte en parte raíz (`parent_id: null`). |
+| `voxel_transform_part` | Cambia `offset`, `rotation_deg` o `pivot` de una parte. |
+| `voxel_duplicate_part` | Duplica una parte (copia desplazada 2 en X). |
+| `voxel_remove_part` | Elimina una parte; sus hijos quedan raíz y se liberan sus tracks de animación. |
+| `voxel_get_project` | Resumen del proyecto y, opcionalmente, vóxeles de una parte con `include_voxels` y `max_voxels`. |
+| `voxel_export` | Exporta a `.vxst`, `.vxls`, `.vox`, `.obj` (+ `.mtl`) o `.ply`. |
+| `voxel_import` | Importa `.vxst`, `.vxls` o `.vox` y reemplaza el proyecto en memoria. |
+| `voxel_undo` / `voxel_redo` | Deshacer/rehacer modificaciones del proyecto. |
+
+### Generación procedural
+
+`voxel_generate` acepta:
+
+- `part`: nombre de la parte. Si no existe, se crea.
+- `shape`: `box`, `sphere`, `ellipsoid`, `cylinder`, `cone` o `pyramid`.
+- `size`: tres dimensiones en vóxeles. Para `box` es `[ancho, alto, profundidad]`; para `sphere`/`ellipsoid` son diámetros; para `cylinder`/`cone` dependen del eje (`axis`, por defecto `y`): `[diámetro, alto, diámetro]`; para `pyramid` con eje `y` es `[ancho_base, alto, profundidad_base]`.
+- `center`: vóxel centro. Por defecto, el centro de la parte (o el medio de `part_size`/un cubo de 32 para una parte nueva).
+- `color`: índice de paleta `1-255` (0 es vacío).
+- `hollow`: deja solo la cáscara y elimina el interior.
+- `mirror`: espejo en ejes `x`, `y`, `z` alrededor del centro de la forma.
+- `part_size`: tamaño opcional para una parte nueva; si se omite se calcula con 2 vóxeles de margen.
+
+Ejemplo: crear un torso y una cabeza:
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"voxel_generate","arguments":{"part":"Torso","shape":"box","size":[16,16,16],"color":20}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"voxel_generate","arguments":{"part":"Cabeza","shape":"sphere","size":[10,10,10],"color":22}}}
+```
+
+### Edición
+
+`voxel_edit` trabaja en coordenadas locales de la parte (Y positivo hacia arriba):
+
+- `set`: añade/sobrescribe vóxeles (creando espacio si es necesario).
+- `clear`: elimina vóxeles dentro de área.
+- `paint`: recoloca color solo en vóxeles existentes.
+- `fill`: flood fill desde `center` (o el primer vóxel de `coordinates`).
+- `box`: rellena o borra una caja 3D inclusiva (`color: 0` borra).
+- `brush`: pincel esférico con `center` y `radius`; `mode` es `add`, `paint` o `erase`.
+
+Usa `coordinates` (lista de `[x,y,z]`) o `box` (`{"min":[x,y,z],"max":[x,y,z]}`) para las operaciones de vóxeles, y `mirror` para repetir el cambio por los ejes indicados.
+
+Ejemplo: pincel de pintura en la cabeza y borrado de una caja:
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"voxel_edit","arguments":{"operation":"brush","part":"Cabeza","center":[5,5,5],"radius":2,"color":30,"mode":"paint"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"voxel_edit","arguments":{"operation":"box","part":"Cabeza","box":{"min":[0,0,0],"max":[2,2,2]},"color":0}}}
+```
+
+### Inspección y exportación
+
+`voxel_get_project` devuelve el resumen del proyecto (partes, ids, tamaños, vóxeles, animaciones) y, si pasas `part`/`part_id` con `include_voxels: true`, la lista de vóxeles. Usa `max_voxels` (por defecto 5000, máximo 100000) para acotar la respuesta; incluye `truncated` cuando hay más vóxeles.
+
+Los proyectos viven en memoria. Exporta antes de cerrar el servidor si quieres conservarlos:
+
+```json
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"voxel_export","arguments":{"path":"C:/temp/personaje.vxst"}}}
+```
+
+`voxel_import` reemplaza el proyecto actual. El historial de undo/redo es por proceso y no sobrevive a un reinicio.
+
+### Pruebas
+
+```powershell
+cargo test
+```
