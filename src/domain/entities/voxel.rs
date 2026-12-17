@@ -23,10 +23,7 @@ mod voxel_map_serde {
     where
         S: Serializer,
     {
-        let mut entries: Vec<VoxelEntry> = map
-            .iter()
-            .map(|(&p, &c)| VoxelEntry { p, c })
-            .collect();
+        let mut entries: Vec<VoxelEntry> = map.iter().map(|(&p, &c)| VoxelEntry { p, c }).collect();
         entries.sort_unstable_by_key(|e| (e.p[1], e.p[2], e.p[0]));
         entries.serialize(serializer)
     }
@@ -113,9 +110,7 @@ impl VoxelPart {
         for axis in 0..3 {
             let shifted_max = max[axis].checked_add(shift[axis])?;
             let needed = shifted_max.checked_add(1)?;
-            new_size[axis] = self.size[axis]
-                .checked_add(shift[axis])?
-                .max(needed);
+            new_size[axis] = self.size[axis].checked_add(shift[axis])?.max(needed);
             if new_size[axis] < 1 || new_size[axis] > MAX_PART_SIZE {
                 return None;
             }
@@ -124,10 +119,7 @@ impl VoxelPart {
         if shift != [0; 3] {
             let mut shifted_voxels = HashMap::with_capacity(self.voxels.len());
             for (&[x, y, z], &color) in &self.voxels {
-                shifted_voxels.insert(
-                    [x + shift[0], y + shift[1], z + shift[2]],
-                    color,
-                );
+                shifted_voxels.insert([x + shift[0], y + shift[1], z + shift[2]], color);
             }
             self.voxels = shifted_voxels;
             for axis in 0..3 {
@@ -542,7 +534,11 @@ impl VoxelProject {
             let mat = self.part_world_matrix(part.id, None);
             for &c in &[
                 Vec3::ZERO,
-                Vec3::new(part.size[0] as f32, part.size[1] as f32, part.size[2] as f32),
+                Vec3::new(
+                    part.size[0] as f32,
+                    part.size[1] as f32,
+                    part.size[2] as f32,
+                ),
             ] {
                 let w = mat.transform_point3(c);
                 min = min.min(w);

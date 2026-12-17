@@ -19,17 +19,17 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
         )
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
-                studio_card(ui, icons::STACK, "Outliner (Jerarquía)", |ui| {
+                studio_card(ui, icons::STACK, "Capas / Partes (Opcional)", |ui| {
                     ui.horizontal(|ui| {
                         if ui
-                            .button(format!("{} Nueva", icons::PLUS))
-                            .on_hover_text("Añadir una nueva parte")
+                            .button(format!("{} Capa", icons::PLUS))
+                            .on_hover_text("Añadir otra capa voxel")
                             .clicked()
                         {
                             app.studio.push_undo();
                             let n = app.studio.project.parts.len() + 1;
                             let idx = app.studio.project.add_part(
-                                format!("Parte {n}"),
+                                format!("Capa {n}"),
                                 [32, 32, 32],
                                 [0.0, 0.0, 0.0],
                             );
@@ -127,13 +127,12 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                         part.locked = !part.locked;
                                     }
 
-                                    let name_text = RichText::new(&part.name).strong().color(
-                                        if is_active {
+                                    let name_text =
+                                        RichText::new(&part.name).strong().color(if is_active {
                                             Color32::WHITE
                                         } else {
                                             Color32::from_rgb(205, 212, 224)
-                                        },
-                                    );
+                                        });
                                     if ui.add(egui::Button::new(name_text).frame(false)).clicked() {
                                         selected_idx = idx;
                                     }
@@ -232,8 +231,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new("Parte:").small().color(TEXT_MUTED));
                                 ui.add(
-                                    egui::TextEdit::singleline(&mut part.name)
-                                        .desired_width(135.0),
+                                    egui::TextEdit::singleline(&mut part.name).desired_width(135.0),
                                 );
                                 if ui
                                     .button(icons::CROSSHAIR)
@@ -271,13 +269,8 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                         },
                                     );
                                 });
-                                changed |= axis_xyz_row(
-                                    ui,
-                                    "",
-                                    &mut anim_rot,
-                                    1.0,
-                                    Some(-180.0..=180.0),
-                                );
+                                changed |=
+                                    axis_xyz_row(ui, "", &mut anim_rot, 1.0, Some(-180.0..=180.0));
 
                                 if changed {
                                     anim_pose_edit = Some((part_id, anim_off, anim_rot));
@@ -319,9 +312,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                 ui.add_space(4.0);
                                 ui.horizontal(|ui| {
                                     ui.label(
-                                        RichText::new("Pivote Local")
-                                            .small()
-                                            .color(TEXT_MUTED),
+                                        RichText::new("Pivote Local").small().color(TEXT_MUTED),
                                     );
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
@@ -337,8 +328,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                         },
                                     );
                                 });
-                                transform_dirty |=
-                                    axis_xyz_row(ui, "", &mut part.pivot, 0.2, None);
+                                transform_dirty |= axis_xyz_row(ui, "", &mut part.pivot, 0.2, None);
 
                                 ui.add_space(4.0);
                                 transform_dirty |= axis_int_xyz_row(
@@ -348,16 +338,16 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                     1..=MAX_PART_SIZE,
                                 );
                                 ui.label(
-                                    RichText::new("El área crece al colocar cubos fuera del borde.")
-                                        .small()
-                                        .color(TEXT_MUTED),
+                                    RichText::new(
+                                        "El área crece al colocar cubos fuera del borde.",
+                                    )
+                                    .small()
+                                    .color(TEXT_MUTED),
                                 );
 
                                 ui.add_space(6.0);
                                 ui.label(
-                                    RichText::new("Desplazar Vóxeles")
-                                        .small()
-                                        .color(TEXT_MUTED),
+                                    RichText::new("Desplazar Vóxeles").small().color(TEXT_MUTED),
                                 );
                                 ui.horizontal(|ui| {
                                     for (lbl, delta) in [

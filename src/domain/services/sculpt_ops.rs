@@ -2,6 +2,19 @@ use crate::domain::entities::voxel::VoxelPart;
 use crate::shared::types::{MirrorAxes, VoxelCoord};
 use std::collections::{HashSet, VecDeque};
 
+pub const MAX_BOX_VOXELS: i64 = 1_000_000;
+
+pub fn estimate_box_voxels(a: VoxelCoord, b: VoxelCoord, mirror: MirrorAxes) -> i64 {
+    let spans = [
+        (a[0].max(b[0]) as i64 - a[0].min(b[0]) as i64 + 1),
+        (a[1].max(b[1]) as i64 - a[1].min(b[1]) as i64 + 1),
+        (a[2].max(b[2]) as i64 - a[2].min(b[2]) as i64 + 1),
+    ];
+    let volume = spans[0].saturating_mul(spans[1]).saturating_mul(spans[2]);
+    let mirrored_axes = mirror.x as u32 + mirror.y as u32 + mirror.z as u32;
+    volume.saturating_mul(1_i64 << mirrored_axes)
+}
+
 pub fn mirrored_coords(pos: VoxelCoord, size: [i32; 3], mirror: MirrorAxes) -> Vec<VoxelCoord> {
     let mut coords = vec![pos];
     if mirror.x {
@@ -70,7 +83,11 @@ pub fn apply_brush(
 
     let mut changed = false;
     for target in targets {
-        let p = [target[0] + shift[0], target[1] + shift[1], target[2] + shift[2]];
+        let p = [
+            target[0] + shift[0],
+            target[1] + shift[1],
+            target[2] + shift[2],
+        ];
         if !part.in_bounds(p) || (only_existing && part.get(p) == 0) {
             continue;
         }
@@ -88,16 +105,12 @@ pub fn apply_box(
     color: u8,
     mirror: MirrorAxes,
 ) -> bool {
-    const MAX_BOX_VOXELS: i64 = 1_000_000;
-
     let mut a = a;
     let mut b = b;
     if color != 0 {
         let min = [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])];
         let max = [a[0].max(b[0]), a[1].max(b[1]), a[2].max(b[2])];
-        let volume = (max[0] as i64 - min[0] as i64 + 1)
-            .saturating_mul(max[1] as i64 - min[1] as i64 + 1)
-            .saturating_mul(max[2] as i64 - min[2] as i64 + 1);
+        let volume = estimate_box_voxels(a, b, mirror);
         if volume <= 0 || volume > MAX_BOX_VOXELS {
             return false;
         }

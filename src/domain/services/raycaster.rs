@@ -116,13 +116,43 @@ pub fn raycast_part(
         let mut iy = (start_pos.y.floor() as i32).clamp(0, part.size[1] - 1);
         let mut iz = (start_pos.z.floor() as i32).clamp(0, part.size[2] - 1);
 
-        let step_x = if dir.x > 0.0 { 1 } else if dir.x < 0.0 { -1 } else { 0 };
-        let step_y = if dir.y > 0.0 { 1 } else if dir.y < 0.0 { -1 } else { 0 };
-        let step_z = if dir.z > 0.0 { 1 } else if dir.z < 0.0 { -1 } else { 0 };
+        let step_x = if dir.x > 0.0 {
+            1
+        } else if dir.x < 0.0 {
+            -1
+        } else {
+            0
+        };
+        let step_y = if dir.y > 0.0 {
+            1
+        } else if dir.y < 0.0 {
+            -1
+        } else {
+            0
+        };
+        let step_z = if dir.z > 0.0 {
+            1
+        } else if dir.z < 0.0 {
+            -1
+        } else {
+            0
+        };
 
-        let t_delta_x = if step_x != 0 { (1.0 / dir.x).abs() } else { f32::MAX };
-        let t_delta_y = if step_y != 0 { (1.0 / dir.y).abs() } else { f32::MAX };
-        let t_delta_z = if step_z != 0 { (1.0 / dir.z).abs() } else { f32::MAX };
+        let t_delta_x = if step_x != 0 {
+            (1.0 / dir.x).abs()
+        } else {
+            f32::MAX
+        };
+        let t_delta_y = if step_y != 0 {
+            (1.0 / dir.y).abs()
+        } else {
+            f32::MAX
+        };
+        let t_delta_z = if step_z != 0 {
+            (1.0 / dir.z).abs()
+        } else {
+            f32::MAX
+        };
 
         let mut t_max_x = if step_x > 0 {
             t_start + ((ix + 1) as f32 - start_pos.x) * t_delta_x
@@ -194,14 +224,19 @@ pub fn raycast_part(
             let p = local_origin + dir * t_floor;
             let fx = p.x.floor() as i32;
             let fz = p.z.floor() as i32;
-            return Some(RaycastHit {
-                part_idx,
-                hit_voxel: [fx, 0, fz],
-                place_voxel: [fx, 0, fz],
-                face_normal: [0, 1, 0],
-                distance: t_floor,
-                hit_floor: true,
-            });
+            let storage_limit = i16::MAX as i32 + 1;
+            if (-storage_limit..storage_limit).contains(&fx)
+                && (-storage_limit..storage_limit).contains(&fz)
+            {
+                return Some(RaycastHit {
+                    part_idx,
+                    hit_voxel: [fx, 0, fz],
+                    place_voxel: [fx, 0, fz],
+                    face_normal: [0, 1, 0],
+                    distance: t_floor,
+                    hit_floor: true,
+                });
+            }
         }
     }
 

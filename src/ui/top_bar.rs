@@ -44,7 +44,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         ui.close_menu();
                     }
                     if ui
-                        .button(format!("{}  Nueva Escena 32x32x32", icons::GRID_FOUR))
+                        .button(format!("{}  Nuevo Modelo Voxel Libre", icons::GRID_FOUR))
                         .clicked()
                     {
                         app.load_template(TemplateId::BlankScene);
@@ -59,21 +59,30 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     }
                     ui.separator();
                     if ui
-                        .button(format!("{}  Abrir (.vxls / .vxst / .vox)...", icons::FOLDER_OPEN))
+                        .button(format!(
+                            "{}  Abrir (.vxls / .vxst / .vox)...",
+                            icons::FOLDER_OPEN
+                        ))
                         .clicked()
                     {
                         ui.close_menu();
                         app.open_project_dialog();
                     }
                     if ui
-                        .button(format!("{}  Guardar (.vxls comprimido)", icons::FLOPPY_DISK))
+                        .button(format!(
+                            "{}  Guardar (.vxls comprimido)",
+                            icons::FLOPPY_DISK
+                        ))
                         .clicked()
                     {
                         ui.close_menu();
                         app.save_project_dialog(false);
                     }
                     if ui
-                        .button(format!("{}  Guardar Como (.vxls / .vxst)...", icons::FLOPPY_DISK))
+                        .button(format!(
+                            "{}  Guardar Como (.vxls / .vxst)...",
+                            icons::FLOPPY_DISK
+                        ))
                         .clicked()
                     {
                         ui.close_menu();
@@ -177,12 +186,8 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     ui.checkbox(&mut app.focus_active_part, "Atenuar Partes Inactivas");
                     ui.separator();
                     if ui.button("Vista 3/4").clicked() {
-                        app.camera.animate_to(
-                            app.studio.project.scene_center(),
-                            0.55,
-                            0.28,
-                            44.0,
-                        );
+                        app.camera
+                            .animate_to(app.studio.project.scene_center(), 0.55, 0.28, 44.0);
                         ui.close_menu();
                     }
                     if ui.button("Centrar Cámara (F)").clicked() {

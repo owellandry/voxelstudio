@@ -4,6 +4,8 @@ Estudio 3D en **Rust** dedicado exclusivamente al **modelado Voxel Art y creaci�
 
 ## Características
 
+- **Lienzo voxel libre al iniciar**: crea modelos desde cero con cubitos. El área de dibujo se amplía al colocar vóxeles fuera de sus bordes o sobre la grilla; no hace falta encajar el modelo en una cabeza o parte predeterminada.
+- **Capas y partes opcionales**: añade capas para organizar el modelo o usa la plantilla humanoide si quieres crear y animar un personaje articulado.
 - **Motor 3D OpenGL (`eframe` + `glow`)** con iluminación direccional + hemisférica, **Ambient Occlusion por vóxel** y bordes de vóxel activables.
 - **Personajes articulados por partes (`Outliner`)**:
   - Plantilla inicial **Personaje Humanoide** (`Cabeza`, `Torso`, `Brazo Izq`, `Brazo Der`, `Pierna Izq`, `Pierna Der`) con pivotes anatómicos para rotar y posar extremidades.

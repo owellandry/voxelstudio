@@ -156,10 +156,7 @@ impl VoxelStudioApp {
         theme::apply_studio_theme(&cc.egui_ctx);
 
         let studio = StudioService::new(boot.public_routes, boot.repository);
-        let renderer = cc
-            .gl
-            .as_ref()
-            .and_then(|gl| GlVoxelRenderer::new(gl).ok());
+        let renderer = cc.gl.as_ref().and_then(|gl| GlVoxelRenderer::new(gl).ok());
 
         let mut camera = OrbitCamera::default();
         camera.target = studio.project.scene_center();
@@ -262,8 +259,8 @@ impl VoxelStudioApp {
     }
 
     pub fn open_project_dialog(&mut self) {
-        let mut dlg = rfd::FileDialog::new()
-            .add_filter("VoxelStudio / Voxel", &["vxls", "vxst", "vox"]);
+        let mut dlg =
+            rfd::FileDialog::new().add_filter("VoxelStudio / Voxel", &["vxls", "vxst", "vox"]);
         if self.studio.public_routes.templates_dir.exists() {
             dlg = dlg.set_directory(&self.studio.public_routes.templates_dir);
         }

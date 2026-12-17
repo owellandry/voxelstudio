@@ -2,7 +2,7 @@ use crate::domain::entities::voxel::VoxelProject;
 use crate::domain::ports::project_repository::ProjectRepositoryPort;
 use crate::domain::services::raycaster::RaycastHit;
 use crate::domain::services::sculpt_ops::{
-    apply_box, apply_brush, apply_flood_fill, mirrored_coords,
+    MAX_BOX_VOXELS, apply_box, apply_brush, apply_flood_fill, estimate_box_voxels, mirrored_coords,
 };
 use crate::routes::public::{PublicRoutes, TemplateId};
 use crate::shared::types::{MirrorAxes, ToolKind, VoxelCoord};
@@ -227,7 +227,14 @@ impl StudioService {
                 if hit.hit_floor {
                     return None;
                 }
-                if apply_brush(part, hit.hit_voxel, selected_color, brush_size, true, mirror) {
+                if apply_brush(
+                    part,
+                    hit.hit_voxel,
+                    selected_color,
+                    brush_size,
+                    true,
+                    mirror,
+                ) {
                     Some(part.id)
                 } else {
                     None
@@ -250,6 +257,14 @@ impl StudioService {
     pub fn apply_box_tool(&mut self, start: VoxelCoord, end: VoxelCoord, add: bool) -> Option<u64> {
         let color = if add { self.selected_color } else { 0 };
         let mirror = self.mirror;
+        if add {
+            let estimate = estimate_box_voxels(start, end, mirror);
+            if estimate <= 0 || estimate > MAX_BOX_VOXELS {
+                self.status_msg =
+                    format!("La caja supera el máximo de {MAX_BOX_VOXELS} cubos por operación");
+                return None;
+            }
+        }
         self.push_undo();
         let part = self.project.active_part_mut()?;
         let before_size = part.size;
