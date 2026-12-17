@@ -100,7 +100,7 @@ Para usar el proyecto desde la raíz sin compilar release, `command` puede ser `
 | `voxel_duplicate_part` | Duplica una parte (copia desplazada 2 en X). |
 | `voxel_remove_part` | Elimina una parte; sus hijos quedan raíz y se liberan sus tracks de animación. |
 | `voxel_get_project` | Resumen del proyecto y, opcionalmente, vóxeles de una parte con `include_voxels` y `max_voxels`. |
-| `voxel_export` | Exporta a `.vxst`, `.vxls`, `.vox`, `.obj` (+ `.mtl`) o `.ply`. |
+| `voxel_export` | Exporta a `.vxst`, `.vxls`, `.vox`, `.obj` (+ `.mtl`) o `.ply`; rechaza mallas vacías y requiere voxeles visibles. |
 | `voxel_import` | Importa `.vxst`, `.vxls` o `.vox` y reemplaza el proyecto en memoria. |
 | `voxel_undo` / `voxel_redo` | Deshacer/rehacer modificaciones del proyecto. |
 

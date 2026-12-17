@@ -153,6 +153,17 @@ pub fn tool_export(service: &mut StudioService, args: &Map<String, Value>) -> To
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
+    if matches!(ext.as_str(), "vox" | "obj" | "ply")
+        && !service
+            .project
+            .parts
+            .iter()
+            .any(|part| part.visible && !part.voxels.is_empty())
+    {
+        return Err(format!(
+            "Cannot export .{ext}: the project has no visible voxels. Generate the model, confirm total_voxels is greater than 0 with voxel_get_project, then export again."
+        ));
+    }
     let result = match ext.as_str() {
         "vxst" | "vxls" => service.save_project(path),
         "vox" => service.export_vox(path),

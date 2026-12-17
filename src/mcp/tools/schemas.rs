@@ -300,7 +300,7 @@ pub fn tool_get_project_schema() -> Value {
 pub fn tool_export_schema() -> Value {
     json!({
         "name": "voxel_export",
-        "description": "Export the project to .vxst, .vxls, .vox, .obj (plus .mtl) or .ply.",
+        "description": "Export the project to .vxst, .vxls, .vox, .obj (plus .mtl) or .ply. Mesh exports fail when there are no visible voxels; check voxel_get_project before exporting.",
         "inputSchema": {
             "type": "object",
             "properties": {

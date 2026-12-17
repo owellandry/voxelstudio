@@ -91,7 +91,9 @@ pub fn export_obj_mtl(obj_path: &Path, project: &VoxelProject) -> Result<(), Str
     )
     .map_err(|e| e.to_string())?;
     writeln!(w, "mtllib {mtl_filename}").map_err(|e| e.to_string())?;
-    let world_scale = project.voxel_size_cm / 100.0;
+    // part_world_matrix_cm already converts local voxel coordinates to centimeters.
+    // Convert those centimeters to meters exactly once for OBJ coordinates.
+    let world_scale = 0.01;
 
     let mut v_offset: u32 = 1;
     let mut vn_offset: u32 = 1;
@@ -163,7 +165,9 @@ pub fn export_obj_mtl(obj_path: &Path, project: &VoxelProject) -> Result<(), Str
 pub fn export_ply(ply_path: &Path, project: &VoxelProject) -> Result<(), String> {
     let mut all_verts: Vec<([f32; 3], [f32; 3], [u8; 3])> = Vec::new();
     let mut all_tris: Vec<[u32; 3]> = Vec::new();
-    let world_scale = project.voxel_size_cm / 100.0;
+    // part_world_matrix_cm already converts local voxel coordinates to centimeters.
+    // Convert those centimeters to meters exactly once for PLY coordinates.
+    let world_scale = 0.01;
 
     for part in &project.parts {
         if !part.visible || part.voxels.is_empty() {
