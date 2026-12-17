@@ -4,7 +4,7 @@ use super::helpers::{
 };
 use crate::application::studio_service::StudioService;
 use crate::domain::services::sculpt_ops::{
-    MAX_BOX_VOXELS, apply_box, apply_brush, apply_flood_fill,
+    MAX_BOX_VOXELS, MAX_BRUSH_RADIUS, apply_box, apply_brush, apply_flood_fill,
 };
 use crate::shared::types::VoxelCoord;
 use serde_json::{Map, Value, json};
@@ -129,10 +129,12 @@ pub fn tool_edit(service: &mut StudioService, args: &Map<String, Value>) -> Tool
         }
         "brush" => {
             let center = center.ok_or_else(|| "'brush' requires 'center'".to_string())?;
-            if radius < 1 {
-                return Err("'radius' must be >= 1".to_string());
+            if radius < 1 || radius > MAX_BRUSH_RADIUS as i64 {
+                return Err(format!(
+                    "'radius' must be between 1 and {MAX_BRUSH_RADIUS}"
+                ));
             }
-            let radius = i32::try_from(radius).map_err(|_| "'radius' is too large".to_string())?;
+            let radius = radius as i32;
             let (color, only_existing) = match mode.as_str() {
                 "erase" => (0u8, false),
                 "paint" => {

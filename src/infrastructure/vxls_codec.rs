@@ -1,5 +1,5 @@
 use crate::domain::entities::animation::{AnimationClip, PartKeyframe, PartTrack};
-use crate::domain::entities::voxel::{VoxelPart, VoxelProject};
+use crate::domain::entities::voxel::{MAX_PART_SIZE, VoxelPart, VoxelProject};
 use crate::shared::types::Interpolation;
 use flate2::Compression;
 use flate2::read::DeflateDecoder;
@@ -9,6 +9,13 @@ use std::io::{Cursor, Read, Write};
 
 const VXLS_MAGIC: &[u8; 4] = b"VXLS";
 const VXLS_VERSION: u16 = 2;
+const MAX_VXLS_DECOMPRESSED_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_VXLS_PALETTE_LEN: usize = 256;
+const MAX_VXLS_PARTS: usize = 4_096;
+const MAX_VXLS_RUNS_PER_PART: usize = 4_000_000;
+const MAX_VXLS_ANIMATIONS: usize = 4_096;
+const MAX_VXLS_TRACKS_PER_ANIM: usize = 4_096;
+const MAX_VXLS_KEYFRAMES_PER_TRACK: usize = 100_000;
 
 fn write_str(buf: &mut Vec<u8>, s: &str) {
     let bytes = s.as_bytes();
@@ -197,11 +204,15 @@ pub fn decode_vxls(bytes: &[u8]) -> Result<VoxelProject, String> {
         return Err(format!("Versión .vxls no soportada: {version}"));
     }
 
-    let mut decoder = DeflateDecoder::new(&bytes[6..]);
+    let decoder = DeflateDecoder::new(&bytes[6..]);
     let mut raw = Vec::new();
     decoder
+        .take(MAX_VXLS_DECOMPRESSED_BYTES + 1)
         .read_to_end(&mut raw)
         .map_err(|e| format!("Error descomprimiendo .vxls: {e}"))?;
+    if raw.len() as u64 > MAX_VXLS_DECOMPRESSED_BYTES {
+        return Err("Archivo .vxls demasiado grande al descomprimir".to_string());
+    }
 
     let mut cur = Cursor::new(raw.as_slice());
 
@@ -217,6 +228,9 @@ pub fn decode_vxls(bytes: &[u8]) -> Result<VoxelProject, String> {
     };
 
     let pal_len = read_u16(&mut cur)? as usize;
+    if pal_len > MAX_VXLS_PALETTE_LEN {
+        return Err(format!("Paleta .vxls demasiado grande: {pal_len}"));
+    }
     let mut palette = VoxelProject::default_palette();
     for i in 0..pal_len {
         let mut rgba = [0u8; 4];
@@ -227,6 +241,9 @@ pub fn decode_vxls(bytes: &[u8]) -> Result<VoxelProject, String> {
     }
 
     let parts_len = read_u32(&mut cur)? as usize;
+    if parts_len > MAX_VXLS_PARTS {
+        return Err(format!("Demasiadas partes en .vxls: {parts_len}"));
+    }
     let mut parts = Vec::with_capacity(parts_len);
     for _ in 0..parts_len {
         let id = read_u64(&mut cur)?;
@@ -244,11 +261,17 @@ pub fn decode_vxls(bytes: &[u8]) -> Result<VoxelProject, String> {
             read_i32(&mut cur)?,
             read_i32(&mut cur)?,
         ];
+        if size.iter().any(|&s| !(1..=MAX_PART_SIZE).contains(&s)) {
+            return Err(format!("Tamaño de parte inválido en .vxls: {size:?}"));
+        }
         let offset = read_f32_3(&mut cur)?;
         let pivot = read_f32_3(&mut cur)?;
         let rotation_deg = read_f32_3(&mut cur)?;
 
         let run_count = read_u32(&mut cur)? as usize;
+        if run_count > MAX_VXLS_RUNS_PER_PART {
+            return Err(format!("Demasiados runs de vóxeles en .vxls: {run_count}"));
+        }
         let mut voxels = HashMap::new();
         for _ in 0..run_count {
             let x = read_i16(&mut cur)? as i32;
@@ -278,6 +301,9 @@ pub fn decode_vxls(bytes: &[u8]) -> Result<VoxelProject, String> {
     }
 
     let anim_len = read_u32(&mut cur)? as usize;
+    if anim_len > MAX_VXLS_ANIMATIONS {
+        return Err(format!("Demasiadas animaciones en .vxls: {anim_len}"));
+    }
     let mut animations = Vec::with_capacity(anim_len);
     for _ in 0..anim_len {
         let id = read_u64(&mut cur)?;
@@ -287,10 +313,16 @@ pub fn decode_vxls(bytes: &[u8]) -> Result<VoxelProject, String> {
         let looping = read_u8(&mut cur)? != 0;
 
         let tracks_len = read_u32(&mut cur)? as usize;
+        if tracks_len > MAX_VXLS_TRACKS_PER_ANIM {
+            return Err(format!("Demasiadas pistas en .vxls: {tracks_len}"));
+        }
         let mut tracks = Vec::with_capacity(tracks_len);
         for _ in 0..tracks_len {
             let part_id = read_u64(&mut cur)?;
             let kfs_len = read_u32(&mut cur)? as usize;
+            if kfs_len > MAX_VXLS_KEYFRAMES_PER_TRACK {
+                return Err(format!("Demasiados keyframes en .vxls: {kfs_len}"));
+            }
             let mut keyframes = Vec::with_capacity(kfs_len);
             for _ in 0..kfs_len {
                 let frame = read_u32(&mut cur)?;
@@ -345,4 +377,31 @@ pub fn decode_vxls(bytes: &[u8]) -> Result<VoxelProject, String> {
         active_anim_idx,
         next_anim_id,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_corrupt_vxls_with_huge_parts_len() {
+        let mut raw = Vec::new();
+        write_str(&mut raw, "bad");
+        raw.extend_from_slice(&2u64.to_le_bytes()); // next_part_id
+        raw.extend_from_slice(&0u32.to_le_bytes()); // active_part_idx
+        raw.extend_from_slice(&2u64.to_le_bytes()); // next_anim_id
+        raw.extend_from_slice(&0u32.to_le_bytes()); // active_anim_idx
+        raw.extend_from_slice(&1.0f32.to_le_bytes()); // voxel_size_cm
+        raw.extend_from_slice(&0u16.to_le_bytes()); // pal_len
+        raw.extend_from_slice(&u32::MAX.to_le_bytes()); // parts_len
+
+        let mut out = Vec::new();
+        out.extend_from_slice(VXLS_MAGIC);
+        out.extend_from_slice(&VXLS_VERSION.to_le_bytes());
+        let mut encoder = DeflateEncoder::new(out, Compression::default());
+        encoder.write_all(&raw).unwrap();
+        let encoded = encoder.finish().unwrap();
+
+        assert!(decode_vxls(&encoded).is_err());
+    }
 }

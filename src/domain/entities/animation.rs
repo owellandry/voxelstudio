@@ -3,7 +3,7 @@ use crate::shared::types::Interpolation;
 use glam::{EulerRot, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PartKeyframe {
     pub frame: u32,
     pub offset: [f32; 3],
@@ -11,7 +11,7 @@ pub struct PartKeyframe {
     pub interp: Interpolation,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PartTrack {
     pub part_id: u64,
     pub keyframes: Vec<PartKeyframe>,
@@ -93,7 +93,7 @@ impl PartTrack {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AnimationClip {
     pub id: u64,
     pub name: String,

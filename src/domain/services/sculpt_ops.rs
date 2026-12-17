@@ -3,6 +3,7 @@ use crate::shared::types::{MirrorAxes, VoxelCoord};
 use std::collections::{HashSet, VecDeque};
 
 pub const MAX_BOX_VOXELS: i64 = 1_000_000;
+pub const MAX_BRUSH_RADIUS: i32 = 64;
 
 pub fn estimate_box_voxels(a: VoxelCoord, b: VoxelCoord, mirror: MirrorAxes) -> i64 {
     let spans = [
@@ -58,15 +59,24 @@ pub fn apply_brush(
     only_existing: bool,
     mirror: MirrorAxes,
 ) -> bool {
-    let r = (radius - 1).max(0);
+    let r = (radius - 1).clamp(0, MAX_BRUSH_RADIUS - 1);
+    let r64 = i64::from(r);
+    let max_dist_sq = r64 * r64 + 1;
     let mut targets = Vec::new();
     for dx in -r..=r {
         for dy in -r..=r {
             for dz in -r..=r {
-                if r > 0 && dx * dx + dy * dy + dz * dz > r * r + 1 {
+                let dx64 = i64::from(dx);
+                let dy64 = i64::from(dy);
+                let dz64 = i64::from(dz);
+                if r > 0 && dx64 * dx64 + dy64 * dy64 + dz64 * dz64 > max_dist_sq {
                     continue;
                 }
-                let p = [center[0] + dx, center[1] + dy, center[2] + dz];
+                let p = [
+                    center[0].saturating_add(dx),
+                    center[1].saturating_add(dy),
+                    center[2].saturating_add(dz),
+                ];
                 targets.extend(mirrored_coords(p, part.size, mirror));
             }
         }

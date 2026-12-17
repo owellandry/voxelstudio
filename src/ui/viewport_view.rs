@@ -159,7 +159,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                             } else {
                                 hit.hit_voxel
                             };
-                            app.studio.box_drag_start = Some(anchor);
+                            app.studio.box_drag_start = Some((anchor, effective_tool));
                         }
                     } else if let Some(hit) = app.hover_hit {
                         app.studio.push_undo();
@@ -188,15 +188,15 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
             }
 
             if primary_released {
-                if let Some(start) = app.studio.box_drag_start.take() {
+                if let Some((start, drag_tool)) = app.studio.box_drag_start.take() {
                     if app.mode == StudioMode::Modeling {
                         if let Some(hit) = app.hover_hit {
-                            let end = if effective_tool == ToolKind::BoxAdd {
+                            let end = if drag_tool == ToolKind::BoxAdd {
                                 hit.place_voxel
                             } else {
                                 hit.hit_voxel
                             };
-                            let add = effective_tool == ToolKind::BoxAdd;
+                            let add = drag_tool == ToolKind::BoxAdd;
                             if let Some(id) = app.studio.apply_box_tool(start, end, add) {
                                 app.sync_gpu_part(id);
                             }
@@ -239,15 +239,15 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
             let box_drag_preview = if app.mode == StudioMode::Modeling {
                 let pose_ref =
                     pose_frame.and_then(|f| app.studio.project.active_animation().map(|c| (c, f)));
-                app.studio.box_drag_start.and_then(|start| {
+                app.studio.box_drag_start.and_then(|(start, drag_tool)| {
                     let hit = app.hover_hit?;
                     let part = app.studio.project.active_part()?;
-                    let end = if effective_tool == ToolKind::BoxAdd {
+                    let end = if drag_tool == ToolKind::BoxAdd {
                         hit.place_voxel
                     } else {
                         hit.hit_voxel
                     };
-                    let col = if effective_tool == ToolKind::BoxAdd {
+                    let col = if drag_tool == ToolKind::BoxAdd {
                         [0.35, 0.95, 0.60, 0.95]
                     } else {
                         [0.98, 0.38, 0.38, 0.95]

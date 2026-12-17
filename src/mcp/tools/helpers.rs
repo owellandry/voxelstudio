@@ -44,10 +44,15 @@ pub fn opt_i64(args: &Map<String, Value>, key: &str) -> Result<Option<i64>, Stri
 pub fn opt_f32(args: &Map<String, Value>, key: &str) -> Result<Option<f32>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::Number(n)) => n
-            .as_f64()
-            .map(|v| Some(v as f32))
-            .ok_or_else(|| format!("'{key}' must be a number")),
+        Some(Value::Number(n)) => {
+            let v = n
+                .as_f64()
+                .ok_or_else(|| format!("'{key}' must be a number"))? as f32;
+            if !v.is_finite() {
+                return Err(format!("'{key}' must be a finite f32 number"));
+            }
+            Ok(Some(v))
+        }
         Some(_) => Err(format!("'{key}' must be a number")),
     }
 }
@@ -145,7 +150,11 @@ pub fn opt_f32_array3(args: &Map<String, Value>, key: &str) -> Result<Option<[f3
                 let n = item
                     .as_f64()
                     .ok_or_else(|| format!("'{key}': item {i} must be a number"))?;
-                out[i] = n as f32;
+                let v = n as f32;
+                if !v.is_finite() {
+                    return Err(format!("'{key}': item {i} must be a finite f32 number"));
+                }
+                out[i] = v;
             }
             Ok(Some(out))
         }
@@ -376,16 +385,17 @@ pub fn coords_bounds(coords: &HashSet<VoxelCoord>) -> Option<([i32; 3], [i32; 3]
 
 pub fn size_for_coords(coords: &HashSet<VoxelCoord>, pad: i32) -> ([i32; 3], [i32; 3]) {
     let (min, max) = coords_bounds(coords).unwrap_or(([0, 0, 0], [0, 0, 0]));
-    let min = [min[0] - pad, min[1] - pad, min[2] - pad];
-    let max = [max[0] + pad, max[1] + pad, max[2] + pad];
-    (
-        [
-            max[0] - min[0] + 1,
-            max[1] - min[1] + 1,
-            max[2] - min[2] + 1,
-        ],
-        min,
-    )
+    let pad64 = i64::from(pad);
+    let mut size = [1i32; 3];
+    let mut origin = [0i32; 3];
+    for axis in 0..3 {
+        let lo = i64::from(min[axis]) - pad64;
+        let hi = i64::from(max[axis]) + pad64;
+        let span = (hi - lo + 1).clamp(1, i64::from(i32::MAX));
+        size[axis] = span as i32;
+        origin[axis] = lo.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+    }
+    (size, origin)
 }
 
 pub fn expand_mirror(coords: &mut HashSet<VoxelCoord>, size: [i32; 3], mirror: MirrorAxes) {

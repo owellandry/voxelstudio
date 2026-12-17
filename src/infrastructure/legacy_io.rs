@@ -266,9 +266,17 @@ pub fn export_vox(vox_path: &Path, project: &VoxelProject) -> Result<(), String>
         return Err("No hay vóxeles visibles para exportar a .vox".to_string());
     }
 
-    let sx = (max_p[0] - min_p[0] + 1).clamp(1, 256) as u32;
-    let sy = (max_p[2] - min_p[2] + 1).clamp(1, 256) as u32;
-    let sz = (max_p[1] - min_p[1] + 1).clamp(1, 256) as u32;
+    let span_x = i64::from(max_p[0]) - i64::from(min_p[0]) + 1;
+    let span_y = i64::from(max_p[2]) - i64::from(min_p[2]) + 1;
+    let span_z = i64::from(max_p[1]) - i64::from(min_p[1]) + 1;
+    if span_x > 256 || span_y > 256 || span_z > 256 {
+        return Err(format!(
+            "El modelo excede el límite de 256×256×256 vóxeles de .vox ({span_x}×{span_y}×{span_z})"
+        ));
+    }
+    let sx = span_x as u32;
+    let sy = span_y as u32;
+    let sz = span_z as u32;
 
     let mut vox_bytes: Vec<[u8; 4]> = Vec::with_capacity(world_voxels.len());
     for ([ix, iy, iz], c) in world_voxels {

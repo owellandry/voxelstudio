@@ -87,48 +87,61 @@ pub fn generate_coords(
             if size.iter().any(|s| *s == 0) {
                 return coords;
             }
-            let half = [size[0] / 2, size[1] / 2, size[2] / 2];
+            let half = [
+                i64::from(size[0] / 2),
+                i64::from(size[1] / 2),
+                i64::from(size[2] / 2),
+            ];
             let min = [
-                center[0] - half[0],
-                center[1] - half[1],
-                center[2] - half[2],
+                i64::from(center[0]) - half[0],
+                i64::from(center[1]) - half[1],
+                i64::from(center[2]) - half[2],
             ];
             let max = [
-                min[0] + size[0] - 1,
-                min[1] + size[1] - 1,
-                min[2] + size[2] - 1,
+                min[0] + i64::from(size[0]) - 1,
+                min[1] + i64::from(size[1]) - 1,
+                min[2] + i64::from(size[2]) - 1,
             ];
             for x in min[0]..=max[0] {
                 for y in min[1]..=max[1] {
                     for z in min[2]..=max[2] {
-                        coords.insert([x, y, z]);
+                        if let (Ok(x), Ok(y), Ok(z)) = (i32::try_from(x), i32::try_from(y), i32::try_from(z)) {
+                            coords.insert([x, y, z]);
+                        }
                     }
                 }
             }
         }
         ShapeKind::Sphere | ShapeKind::Ellipsoid => {
-            let radii = [size[0] / 2, size[1] / 2, size[2] / 2];
+            let radii = [
+                i64::from(size[0] / 2),
+                i64::from(size[1] / 2),
+                i64::from(size[2] / 2),
+            ];
             let min = [
-                center[0] - radii[0],
-                center[1] - radii[1],
-                center[2] - radii[2],
+                i64::from(center[0]) - radii[0],
+                i64::from(center[1]) - radii[1],
+                i64::from(center[2]) - radii[2],
             ];
             let max = [
-                center[0] + radii[0],
-                center[1] + radii[1],
-                center[2] + radii[2],
+                i64::from(center[0]) + radii[0],
+                i64::from(center[1]) + radii[1],
+                i64::from(center[2]) + radii[2],
             ];
             for x in min[0]..=max[0] {
                 for y in min[1]..=max[1] {
                     for z in min[2]..=max[2] {
-                        let dx = (x - center[0]) as f64 / radii[0].max(1) as f64;
-                        let dy = (y - center[1]) as f64 / radii[1].max(1) as f64;
-                        let dz = (z - center[2]) as f64 / radii[2].max(1) as f64;
-                        let outside_radius = radii[0] == 0 && x != center[0]
-                            || radii[1] == 0 && y != center[1]
-                            || radii[2] == 0 && z != center[2];
+                        let (Ok(xi), Ok(yi), Ok(zi)) = (i32::try_from(x), i32::try_from(y), i32::try_from(z)) else {
+                            continue;
+                        };
+                        let dx = (x - i64::from(center[0])) as f64 / radii[0].max(1) as f64;
+                        let dy = (y - i64::from(center[1])) as f64 / radii[1].max(1) as f64;
+                        let dz = (z - i64::from(center[2])) as f64 / radii[2].max(1) as f64;
+                        let outside_radius = radii[0] == 0 && xi != center[0]
+                            || radii[1] == 0 && yi != center[1]
+                            || radii[2] == 0 && zi != center[2];
                         if !outside_radius && dx * dx + dy * dy + dz * dz <= 1.0 {
-                            coords.insert([x, y, z]);
+                            coords.insert([xi, yi, zi]);
                         }
                     }
                 }

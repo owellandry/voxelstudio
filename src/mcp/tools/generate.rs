@@ -87,7 +87,21 @@ pub fn tool_generate(service: &mut StudioService, args: &Map<String, Value>) -> 
     let hollow = opt_bool(args, "hollow")?;
     let mirror = opt_mirror(args)?;
     let part_size = opt_array3(args, "part_size")?;
+    if let Some(ps) = part_size
+        && ps.iter().any(|v| *v <= 0 || *v > MAX_PART_SIZE)
+    {
+        return Err(format!(
+            "'part_size' dimensions must be between 1 and {MAX_PART_SIZE} voxels"
+        ));
+    }
     let explicit_center = opt_array3(args, "center")?;
+    if let Some(c) = explicit_center
+        && c.iter().any(|v| v.abs() > MAX_PART_SIZE)
+    {
+        return Err(format!(
+            "'center' coordinates must be between -{MAX_PART_SIZE} and {MAX_PART_SIZE}"
+        ));
+    }
 
     let existing = service
         .project

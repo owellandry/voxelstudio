@@ -12,13 +12,14 @@ use std::path::{Path, PathBuf};
 pub struct StudioService {
     pub project: VoxelProject,
     pub current_file: Option<PathBuf>,
+    pub dirty: bool,
     pub undo_stack: Vec<VoxelProject>,
     pub redo_stack: Vec<VoxelProject>,
     pub tool: ToolKind,
     pub brush_size: i32,
     pub selected_color: u8,
     pub mirror: MirrorAxes,
-    pub box_drag_start: Option<VoxelCoord>,
+    pub box_drag_start: Option<(VoxelCoord, ToolKind)>,
     pub stroke_active: bool,
     pub stroke_touched: HashSet<VoxelCoord>,
     pub status_msg: String,
@@ -34,6 +35,7 @@ impl StudioService {
         Self {
             project,
             current_file: None,
+            dirty: false,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             tool: ToolKind::Add,
@@ -55,6 +57,7 @@ impl StudioService {
             self.undo_stack.remove(0);
         }
         self.redo_stack.clear();
+        self.dirty = true;
     }
 
     pub fn undo(&mut self) -> bool {
@@ -82,6 +85,7 @@ impl StudioService {
     pub fn replace_project(&mut self, project: VoxelProject, file: Option<PathBuf>, msg: String) {
         self.project = project;
         self.current_file = file;
+        self.dirty = false;
         self.undo_stack.clear();
         self.redo_stack.clear();
         self.box_drag_start = None;
@@ -156,6 +160,7 @@ impl StudioService {
             self.repo.save_vxls(path, &self.project)?;
         }
         self.current_file = Some(path.to_path_buf());
+        self.dirty = false;
         self.status_msg = format!("Guardado comprimido: {}", path.display());
         Ok(())
     }

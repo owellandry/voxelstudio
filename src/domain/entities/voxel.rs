@@ -48,7 +48,7 @@ mod voxel_map_serde {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VoxelPart {
     pub id: u64,
     #[serde(default)]
@@ -88,6 +88,32 @@ impl VoxelPart {
             && pos[1] < self.size[1]
             && pos[2] >= 0
             && pos[2] < self.size[2]
+    }
+
+    /// Smallest volume that still contains every stored voxel.
+    pub fn min_size_for_content(&self) -> [i32; 3] {
+        let mut min_size = [1; 3];
+        for pos in self.voxels.keys() {
+            for axis in 0..3 {
+                min_size[axis] = min_size[axis].max(pos[axis].saturating_add(1));
+            }
+        }
+        min_size
+    }
+
+    /// Raises any axis that would leave stored voxels outside the volume.
+    /// Returns whether `size` changed.
+    pub fn clamp_size_to_content(&mut self) -> bool {
+        let min_size = self.min_size_for_content();
+        let mut changed = false;
+        for axis in 0..3 {
+            let clamped = self.size[axis].clamp(min_size[axis], MAX_PART_SIZE);
+            if clamped != self.size[axis] {
+                self.size[axis] = clamped;
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Expands this part to include the requested coordinates without moving
@@ -168,15 +194,71 @@ impl VoxelPart {
         }
     }
 
-    pub fn shift_voxels(&mut self, delta: [i32; 3]) {
-        let mut next = HashMap::with_capacity(self.voxels.len());
-        for (&[x, y, z], &c) in &self.voxels {
-            let np = [x + delta[0], y + delta[1], z + delta[2]];
-            if self.in_bounds(np) {
-                next.insert(np, c);
+    /// Shifts every voxel by `delta`, growing the volume so nothing is
+    /// discarded. Returns `false` when the shifted content does not fit in the
+    /// maximum part size (the part is left untouched).
+    pub fn shift_voxels(&mut self, delta: [i32; 3]) -> bool {
+        if delta == [0; 3] || self.voxels.is_empty() {
+            return true;
+        }
+        let mut min = [i32::MAX; 3];
+        let mut max = [i32::MIN; 3];
+        let mut shifted = Vec::with_capacity(self.voxels.len());
+        for (&pos, &color) in &self.voxels {
+            let mut next = [0; 3];
+            for axis in 0..3 {
+                let Some(value) = pos[axis].checked_add(delta[axis]) else {
+                    return false;
+                };
+                next[axis] = value;
+                min[axis] = min[axis].min(value);
+                max[axis] = max[axis].max(value);
+            }
+            shifted.push((next, color));
+        }
+
+        let origin = [
+            min[0].min(0).saturating_neg(),
+            min[1].min(0).saturating_neg(),
+            min[2].min(0).saturating_neg(),
+        ];
+        let mut new_size = [0; 3];
+        for axis in 0..3 {
+            let Some(stored_max) = max[axis].checked_add(origin[axis]) else {
+                return false;
+            };
+            let Some(needed) = stored_max.checked_add(1) else {
+                return false;
+            };
+            let Some(grown) = self.size[axis].checked_add(origin[axis]) else {
+                return false;
+            };
+            let size = grown.max(needed);
+            if size > MAX_PART_SIZE {
+                return false;
+            }
+            new_size[axis] = size;
+        }
+
+        let mut next = HashMap::with_capacity(shifted.len());
+        for (pos, color) in shifted {
+            next.insert(
+                [
+                    pos[0] + origin[0],
+                    pos[1] + origin[1],
+                    pos[2] + origin[2],
+                ],
+                color,
+            );
+        }
+        if origin != [0; 3] {
+            for axis in 0..3 {
+                self.pivot[axis] += origin[axis] as f32;
             }
         }
+        self.size = new_size;
         self.voxels = next;
+        true
     }
 
     pub fn flip_x(&mut self) {
@@ -225,7 +307,7 @@ impl VoxelPart {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VoxelProject {
     pub name: String,
     #[serde(default = "default_voxel_size_cm")]
@@ -596,35 +678,62 @@ impl VoxelProject {
 
     pub fn set_part_parent(&mut self, child_id: u64, new_parent: Option<u64>) -> bool {
         if let Some(pid) = new_parent {
-            if pid == child_id || self.is_descendant(pid, child_id) {
+            if pid == child_id || self.is_descendant(pid, child_id) || self.part_by_id(pid).is_none()
+            {
                 return false;
             }
         }
-        let old_world_frame = self.part_frame_matrix(child_id, None);
+        let Some(current_parent) = self.part_by_id(child_id).map(|part| part.parent_id) else {
+            return false;
+        };
+        if current_parent == new_parent {
+            return true;
+        }
+
+        let old_parent_frame = match current_parent {
+            Some(pid) => self.part_frame_matrix(pid, None),
+            None => Mat4::IDENTITY,
+        };
         let new_parent_frame = match new_parent {
             Some(pid) => self.part_frame_matrix(pid, None),
             None => Mat4::IDENTITY,
         };
-        let local_mat = new_parent_frame.inverse() * old_world_frame;
-        let (_, q, trans) = local_mat.to_scale_rotation_translation();
-        let (ry, rx, rz) = q.to_euler(EulerRot::YXZ);
+        let inverse_new = new_parent_frame.inverse();
+        let (rest_offset, rest_rotation) =
+            decompose_local_frame(inverse_new * self.part_frame_matrix(child_id, None));
 
-        if let Some(part) = self.parts.iter_mut().find(|p| p.id == child_id) {
-            part.parent_id = new_parent;
-            part.offset = [
-                (trans.x * 100.0).round() / 100.0,
-                (trans.y * 100.0).round() / 100.0,
-                (trans.z * 100.0).round() / 100.0,
-            ];
-            part.rotation_deg = [
-                (rx.to_degrees() * 10.0).round() / 10.0,
-                (ry.to_degrees() * 10.0).round() / 10.0,
-                (rz.to_degrees() * 10.0).round() / 10.0,
-            ];
-            true
-        } else {
-            false
+        let mut keyframe_updates = Vec::new();
+        for (clip_index, clip) in self.animations.iter().enumerate() {
+            let Some(track) = clip.tracks.iter().find(|track| track.part_id == child_id) else {
+                continue;
+            };
+            for (key_index, key) in track.keyframes.iter().enumerate() {
+                let world = old_parent_frame
+                    * VoxelPart::local_frame_matrix(key.offset, key.rotation_deg);
+                let (offset, rotation) = decompose_local_frame(inverse_new * world);
+                keyframe_updates.push((clip_index, key_index, offset, rotation));
+            }
         }
+
+        let Some(part) = self.parts.iter_mut().find(|part| part.id == child_id) else {
+            return false;
+        };
+        part.parent_id = new_parent;
+        part.offset = rest_offset;
+        part.rotation_deg = rest_rotation;
+
+        for (clip_index, key_index, offset, rotation) in keyframe_updates {
+            if let Some(key) = self.animations[clip_index]
+                .tracks
+                .iter_mut()
+                .find(|track| track.part_id == child_id)
+                .and_then(|track| track.keyframes.get_mut(key_index))
+            {
+                key.offset = offset;
+                key.rotation_deg = rotation;
+            }
+        }
+        true
     }
 
     pub fn add_part(&mut self, name: impl Into<String>, size: [i32; 3], offset: [f32; 3]) -> usize {
@@ -648,7 +757,7 @@ impl VoxelProject {
         self.next_part_id += 1;
         let mut copy = src;
         copy.id = id;
-        copy.name = format!("{} (copia)", copy.name);
+        copy.name = unique_duplicate_name(&self.parts, &copy.name);
         copy.offset[0] += 2.0;
         self.parts.push(copy);
         self.active_part_idx = self.parts.len() - 1;
@@ -766,5 +875,117 @@ impl VoxelProject {
             active_anim_idx: 0,
             next_anim_id: 2,
         }
+    }
+}
+
+fn decompose_local_frame(matrix: Mat4) -> ([f32; 3], [f32; 3]) {
+    let (_, rotation, translation) = matrix.to_scale_rotation_translation();
+    let (yaw, pitch, roll) = rotation.to_euler(EulerRot::YXZ);
+    (
+        [
+            (translation.x * 100.0).round() / 100.0,
+            (translation.y * 100.0).round() / 100.0,
+            (translation.z * 100.0).round() / 100.0,
+        ],
+        [
+            (pitch.to_degrees() * 10.0).round() / 10.0,
+            (yaw.to_degrees() * 10.0).round() / 10.0,
+            (roll.to_degrees() * 10.0).round() / 10.0,
+        ],
+    )
+}
+
+fn unique_duplicate_name(parts: &[VoxelPart], source_name: &str) -> String {
+    let base = format!("{source_name} (copia)");
+    if !parts.iter().any(|part| part.name == base) {
+        return base;
+    }
+    let mut index = 2u32;
+    loop {
+        let candidate = format!("{source_name} (copia {index})");
+        if !parts.iter().any(|part| part.name == candidate) {
+            return candidate;
+        }
+        index = index.saturating_add(1);
+        if index == u32::MAX {
+            return format!("{source_name} (copia {})", parts.len() + 1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared::types::Interpolation;
+
+    #[test]
+    fn shift_roundtrip_preserves_voxels() {
+        let mut part = VoxelPart::new(1, "Pieza", [4, 4, 4]);
+        part.set([0, 0, 0], 3);
+        part.set([1, 2, 3], 5);
+        assert!(part.shift_voxels([1, 0, 0]));
+        assert!(part.shift_voxels([-1, 0, 0]));
+        assert_eq!(part.get([0, 0, 0]), 3);
+        assert_eq!(part.get([1, 2, 3]), 5);
+        assert!(part.voxels.keys().all(|pos| part.in_bounds(*pos)));
+    }
+
+    #[test]
+    fn shift_negative_from_origin_stays_inside() {
+        let mut part = VoxelPart::new(1, "Pieza", [4, 4, 4]);
+        part.set([0, 1, 0], 7);
+        assert!(part.shift_voxels([-1, 0, 0]));
+        assert_eq!(part.voxels.len(), 1);
+        assert!(part.voxels.keys().all(|pos| part.in_bounds(*pos)));
+        assert_eq!(part.get([0, 1, 0]), 7);
+    }
+
+    #[test]
+    fn volume_cannot_shrink_below_content() {
+        let mut part = VoxelPart::new(1, "Pieza", [8, 8, 8]);
+        part.set([5, 1, 2], 4);
+        part.size = [2, 2, 2];
+        assert!(part.clamp_size_to_content());
+        assert!(part.voxels.keys().all(|pos| part.in_bounds(*pos)));
+        assert_eq!(part.size, [6, 2, 3]);
+    }
+
+    #[test]
+    fn duplicate_names_stay_unique() {
+        let mut project = VoxelProject::new_blank_scene();
+        let id = project.parts[0].id;
+        let first = project.duplicate_part(id).unwrap();
+        let second = project.duplicate_part(id).unwrap();
+        assert_ne!(
+            project.parts[first].name,
+            project.parts[second].name
+        );
+    }
+
+    #[test]
+    fn reparent_keeps_keyframe_world_pose() {
+        let mut project = VoxelProject::new_blank_scene();
+        let root = project.parts[0].id;
+        let parent = project.add_part("Padre", [4, 4, 4], [10.0, 0.0, 0.0]);
+        let parent_id = project.parts[parent].id;
+        let child = project.add_part("Hijo", [4, 4, 4], [0.0, 3.0, 0.0]);
+        let child_id = project.parts[child].id;
+        assert!(project.set_part_parent(child_id, Some(parent_id)));
+        project.animations[0].set_part_keyframe(
+            child_id,
+            10,
+            [0.0, 3.0, 2.0],
+            [0.0, 20.0, 0.0],
+            Interpolation::Linear,
+        );
+        let before = project.part_world_matrix(child_id, Some((&project.animations[0], 10.0)));
+        assert!(project.set_part_parent(child_id, Some(root)));
+        let after = project.part_world_matrix(child_id, Some((&project.animations[0], 10.0)));
+        let max_delta = (before - after)
+            .to_cols_array()
+            .into_iter()
+            .map(f32::abs)
+            .fold(0.0, f32::max);
+        assert!(max_delta < 0.05, "world pose changed by {max_delta}");
     }
 }
