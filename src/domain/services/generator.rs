@@ -297,7 +297,8 @@ mod tests {
             MirrorAxes::default()
         ));
         assert_eq!(p.get([10, 10, 10]), 0);
-        assert_eq!(p.get([13, 10, 10]), 9);
+        assert_eq!(p.get([13, 10, 10]), 0);
+        assert_eq!(p.get([14, 10, 10]), 9);
     }
 
     #[test]

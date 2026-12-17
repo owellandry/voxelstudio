@@ -1,20 +1,9 @@
+//! Servidor MCP (Model Context Protocol) de VoxelStudio.
+//!
+//! Permite que cualquier asistente con soporte MCP genere, inspeccione y
+//! exporte modelos voxel usando exactamente el mismo dominio que la GUI.
+
 pub mod protocol;
+pub mod server;
+pub mod session;
 pub mod tools;
-
-use crate::application::studio_service::StudioService;
-use crate::routes;
-use std::path::Path;
-
-pub fn run(initial_project: Option<&Path>) -> Result<(), String> {
-    let boot = routes::bootstrap_kernel();
-    let mut service = StudioService::new(boot.public_routes, boot.repository);
-
-    if let Some(path) = initial_project {
-        service
-            .open_project(path)
-            .map_err(|err| format!("Failed to open {}: {err}", path.display()))?;
-    }
-
-    let mut server = protocol::McpServer::new(service);
-    protocol::McpServer::run_stdio(&mut server)
-}
