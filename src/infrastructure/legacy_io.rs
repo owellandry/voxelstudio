@@ -84,7 +84,10 @@ pub fn export_obj_mtl(obj_path: &Path, project: &VoxelProject) -> Result<(), Str
     let file = File::create(obj_path).map_err(|e| format!("Error creando .obj: {e}"))?;
     let mut w = BufWriter::new(file);
     writeln!(w, "# Exported from VoxelStudio").map_err(|e| e.to_string())?;
+    writeln!(w, "# Units: meters (1 voxel = {} cm)", project.voxel_size_cm)
+        .map_err(|e| e.to_string())?;
     writeln!(w, "mtllib {mtl_filename}").map_err(|e| e.to_string())?;
+    let world_scale = project.voxel_size_cm / 100.0;
 
     let mut v_offset: u32 = 1;
     let mut vn_offset: u32 = 1;
@@ -111,7 +114,7 @@ pub fn export_obj_mtl(obj_path: &Path, project: &VoxelProject) -> Result<(), Str
         let mesh = build_part_mesh(part, &project.palette);
 
         for v in &mesh.vertices {
-            let wp = mat.transform_point3(Vec3::from(v.position));
+            let wp = mat.transform_point3(Vec3::from(v.position)) * world_scale;
             let wn = (n_mat * Vec3::from(v.normal)).normalize_or_zero();
             writeln!(w, "v {:.4} {:.4} {:.4}", wp.x, wp.y, wp.z).map_err(|e| e.to_string())?;
             writeln!(w, "vn {:.4} {:.4} {:.4}", wn.x, wn.y, wn.z).map_err(|e| e.to_string())?;
@@ -156,6 +159,7 @@ pub fn export_obj_mtl(obj_path: &Path, project: &VoxelProject) -> Result<(), Str
 pub fn export_ply(ply_path: &Path, project: &VoxelProject) -> Result<(), String> {
     let mut all_verts: Vec<([f32; 3], [f32; 3], [u8; 3])> = Vec::new();
     let mut all_tris: Vec<[u32; 3]> = Vec::new();
+    let world_scale = project.voxel_size_cm / 100.0;
 
     for part in &project.parts {
         if !part.visible || part.voxels.is_empty() {
@@ -167,7 +171,7 @@ pub fn export_ply(ply_path: &Path, project: &VoxelProject) -> Result<(), String>
         let base = all_verts.len() as u32;
 
         for v in &mesh.vertices {
-            let wp = mat.transform_point3(Vec3::from(v.position));
+            let wp = mat.transform_point3(Vec3::from(v.position)) * world_scale;
             let wn = (n_mat * Vec3::from(v.normal)).normalize_or_zero();
             let col = [
                 (v.color[0] * 255.0).round().clamp(0.0, 255.0) as u8,
@@ -187,6 +191,8 @@ pub fn export_ply(ply_path: &Path, project: &VoxelProject) -> Result<(), String>
     writeln!(w, "ply").map_err(|e| e.to_string())?;
     writeln!(w, "format ascii 1.0").map_err(|e| e.to_string())?;
     writeln!(w, "comment Exported from VoxelStudio").map_err(|e| e.to_string())?;
+    writeln!(w, "comment units: meters; 1 voxel = {} cm", project.voxel_size_cm)
+        .map_err(|e| e.to_string())?;
     writeln!(w, "element vertex {}", all_verts.len()).map_err(|e| e.to_string())?;
     writeln!(w, "property float x").map_err(|e| e.to_string())?;
     writeln!(w, "property float y").map_err(|e| e.to_string())?;
@@ -379,6 +385,7 @@ pub fn import_vox(vox_path: &Path) -> Result<VoxelProject, String> {
 
     Ok(VoxelProject {
         name,
+        voxel_size_cm: 1.0,
         parts,
         active_part_idx: 0,
         palette,

@@ -41,6 +41,17 @@ pub fn opt_i64(args: &Map<String, Value>, key: &str) -> Result<Option<i64>, Stri
     }
 }
 
+pub fn opt_f32(args: &Map<String, Value>, key: &str) -> Result<Option<f32>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_f64()
+            .map(|v| Some(v as f32))
+            .ok_or_else(|| format!("'{key}' must be a number")),
+        Some(_) => Err(format!("'{key}' must be a number")),
+    }
+}
+
 pub fn opt_u64(args: &Map<String, Value>, key: &str) -> Result<Option<u64>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -318,7 +329,20 @@ pub fn part_summary(part: &VoxelPart) -> Value {
 }
 
 pub fn project_summary(project: &VoxelProject) -> Value {
-    let parts: Vec<Value> = project.parts.iter().map(part_summary).collect();
+    let parts: Vec<Value> = project
+        .parts
+        .iter()
+        .map(|part| {
+            let mut summary = part_summary(part);
+            if let Some(obj) = summary.as_object_mut() {
+                obj.insert(
+                    "size_cm".to_string(),
+                    json!(part.size.map(|axis| axis as f32 * project.voxel_size_cm)),
+                );
+            }
+            summary
+        })
+        .collect();
     let animations: Vec<Value> = project
         .animations
         .iter()
@@ -336,6 +360,7 @@ pub fn project_summary(project: &VoxelProject) -> Value {
         .collect();
     json!({
         "name": project.name,
+        "voxel_size_cm": project.voxel_size_cm,
         "active_part_idx": project.active_part_idx,
         "active_part_id": project.parts.get(project.active_part_idx).map(|p| p.id),
         "total_voxels": project.total_voxels(),

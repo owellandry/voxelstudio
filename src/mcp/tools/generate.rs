@@ -1,9 +1,9 @@
 use super::helpers::{
     ok, opt_array3, opt_bool, opt_mirror, opt_u8, part_summary, project_summary,
-    req_array3, req_string, size_for_coords, ToolResult,
+    opt_f32_array3, req_string, size_for_coords, ToolResult,
 };
 use crate::application::studio_service::StudioService;
-use crate::domain::entities::voxel::VoxelPart;
+use crate::domain::entities::voxel::{MAX_PART_SIZE, VoxelPart};
 use crate::domain::services::generators::{
     Axis, ShapeKind, apply_coords, generate_coords, hollow_coords, mirror_coords,
 };
@@ -43,9 +43,25 @@ pub fn tool_generate(service: &mut StudioService, args: &Map<String, Value>) -> 
     let part_name = req_string(args, "part")?.to_string();
     let shape = ShapeKind::parse(req_string(args, "shape")?)
         .ok_or_else(|| format!("Unknown shape. Use one of: {}", ShapeKind::all().join(", ")))?;
-    let size = req_array3(args, "size")?;
-    if size.iter().any(|v| *v <= 0) {
-        return Err("'size' values must be positive".to_string());
+    let size_voxels = opt_array3(args, "size")?;
+    let size_cm = opt_f32_array3(args, "size_cm")?;
+    let size = match (size_voxels, size_cm) {
+        (Some(size), None) => size,
+        (None, Some(size_cm)) => {
+            if size_cm.iter().any(|v| !v.is_finite() || *v <= 0.0) {
+                return Err("'size_cm' values must be positive numbers".to_string());
+            }
+            size_cm.map(|cm| (cm / service.project.voxel_size_cm).round().max(1.0) as i32)
+        }
+        (Some(_), Some(_)) => {
+            return Err("Provide either 'size' or 'size_cm', not both".to_string());
+        }
+        (None, None) => {
+            return Err("Provide 'size' in voxels or 'size_cm' in centimeters".to_string());
+        }
+    };
+    if size.iter().any(|v| *v <= 0 || *v > MAX_PART_SIZE) {
+        return Err(format!("Shape dimensions must be between 1 and {MAX_PART_SIZE} voxels"));
     }
     let color = opt_u8(args, "color")?
         .filter(|v| *v > 0)
@@ -134,6 +150,8 @@ pub fn tool_generate(service: &mut StudioService, args: &Map<String, Value>) -> 
     let part = service.project.parts[idx].clone();
     ok(json!({
         "summary": summary_text,
+        "size_voxels": size,
+        "size_cm": size.map(|axis| axis as f32 * service.project.voxel_size_cm),
         "part": part_summary(&part),
         "project": project_summary(&service.project),
     }))

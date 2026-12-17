@@ -5,9 +5,14 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashMap;
 
 pub const MAX_PART_SIZE: i32 = i16::MAX as i32 + 1;
+pub const VOXEL_SIZES_CM: [f32; 3] = [0.25, 0.5, 1.0];
 
 fn default_next_anim_id() -> u64 {
     2
+}
+
+fn default_voxel_size_cm() -> f32 {
+    1.0
 }
 
 mod voxel_map_serde {
@@ -223,6 +228,8 @@ impl VoxelPart {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct VoxelProject {
     pub name: String,
+    #[serde(default = "default_voxel_size_cm")]
+    pub voxel_size_cm: f32,
     pub parts: Vec<VoxelPart>,
     pub active_part_idx: usize,
     pub palette: Vec<[u8; 4]>,
@@ -577,6 +584,7 @@ impl VoxelProject {
         base.offset = [0.0, 0.0, 0.0];
         Self {
             name: "Modelo Voxel Libre".to_string(),
+            voxel_size_cm: default_voxel_size_cm(),
             parts: vec![base],
             active_part_idx: 0,
             palette,
@@ -595,6 +603,7 @@ impl VoxelProject {
         prop.fill_box([6, 0, 6], [9, 3, 9], 20);
         Self {
             name: "Objeto 16x16x16".to_string(),
+            voxel_size_cm: default_voxel_size_cm(),
             parts: vec![prop],
             active_part_idx: 0,
             palette,

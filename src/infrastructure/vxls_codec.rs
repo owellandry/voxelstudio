@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
 
 const VXLS_MAGIC: &[u8; 4] = b"VXLS";
-const VXLS_VERSION: u16 = 1;
+const VXLS_VERSION: u16 = 2;
 
 fn write_str(buf: &mut Vec<u8>, s: &str) {
     let bytes = s.as_bytes();
@@ -85,6 +85,7 @@ pub fn encode_vxls(project: &VoxelProject) -> Result<Vec<u8>, String> {
     raw.extend_from_slice(&(project.active_part_idx as u32).to_le_bytes());
     raw.extend_from_slice(&project.next_anim_id.to_le_bytes());
     raw.extend_from_slice(&(project.active_anim_idx as u32).to_le_bytes());
+    raw.extend_from_slice(&project.voxel_size_cm.to_le_bytes());
 
     let pal_len = project.palette.len().min(256) as u16;
     raw.extend_from_slice(&pal_len.to_le_bytes());
@@ -192,7 +193,7 @@ pub fn decode_vxls(bytes: &[u8]) -> Result<VoxelProject, String> {
         return Err("Cabecera .vxls inválida".to_string());
     }
     let version = u16::from_le_bytes([bytes[4], bytes[5]]);
-    if version != VXLS_VERSION {
+    if version != 1 && version != VXLS_VERSION {
         return Err(format!("Versión .vxls no soportada: {version}"));
     }
 
@@ -209,6 +210,11 @@ pub fn decode_vxls(bytes: &[u8]) -> Result<VoxelProject, String> {
     let mut active_part_idx = read_u32(&mut cur)? as usize;
     let next_anim_id = read_u64(&mut cur)?;
     let mut active_anim_idx = read_u32(&mut cur)? as usize;
+    let voxel_size_cm = if version >= 2 {
+        read_f32(&mut cur)?
+    } else {
+        1.0
+    };
 
     let pal_len = read_u16(&mut cur)? as usize;
     let mut palette = VoxelProject::default_palette();
@@ -330,6 +336,7 @@ pub fn decode_vxls(bytes: &[u8]) -> Result<VoxelProject, String> {
 
     Ok(VoxelProject {
         name,
+        voxel_size_cm,
         parts,
         active_part_idx,
         palette,

@@ -27,7 +27,7 @@ pub fn initialize_result(params: &Value) -> Value {
             "name": SERVER_NAME,
             "version": env!("CARGO_PKG_VERSION")
         },
-        "instructions": "VoxelStudio MCP: empieza con voxel_create_project (blank, prop u humanoid); genera formas con voxel_generate (box, sphere, ellipsoid, cylinder, cone, pyramid; 'size' son diámetros/extensiones y 'color' un índice 1-255); edita con voxel_edit (set, clear, paint, fill, box, brush; color 0 borra); organiza partes con voxel_add_part/voxel_set_parent/voxel_transform_part; inspecciona con voxel_get_project; finaliza con voxel_export (ruta .vxls, .vxst, .vox, .obj o .ply) o voxel_import. Coordenadas locales [x,y,z] con Y hacia arriba. voxel_undo/voxel_redo deshacen/rehacen."
+        "instructions": "VoxelStudio MCP: voxel_create_project acepta voxel_size_cm=0.25, 0.5 o 1.0 (por defecto 1 cm). voxel_set_voxel_size cambia esa escala. Para mantener el tamaño físico del objeto y aumentar el detalle, usa voxel_generate con size_cm=[ancho,alto,profundidad] en lugar de size (conteos de voxeles); el servidor convierte cm a voxeles según la resolución actual. size usa conteos y las coordenadas/offsets siguen expresadas en voxeles. Genera por partes y con varios colores para definir silueta y detalles. Formas: box, sphere, ellipsoid, cylinder, cone, pyramid. Edita con voxel_edit; organiza partes con voxel_add_part/voxel_set_parent/voxel_transform_part; inspecciona con voxel_get_project; exporta .vxls/.vxst/.vox/.obj/.ply. OBJ y PLY se exportan en metros; .vox conserva la cuadrícula, pero no puede guardar los centímetros por voxel. voxel_undo/voxel_redo deshacen/rehacen."
     })
 }
 

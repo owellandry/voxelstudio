@@ -230,6 +230,7 @@ impl VoxelStudioApp {
             gpu.project_snapshot.active_part_idx = self.studio.project.active_part_idx;
             gpu.project_snapshot.animations = self.studio.project.animations.clone();
             gpu.project_snapshot.active_anim_idx = self.studio.project.active_anim_idx;
+            gpu.project_snapshot.voxel_size_cm = self.studio.project.voxel_size_cm;
         }
     }
 

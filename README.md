@@ -19,6 +19,7 @@ Estudio 3D en **Rust** dedicado exclusivamente al **modelado Voxel Art y creaci�
   - `5` **Caja +** / `6` **Caja -** (arrastrar bloque 3D)
   - `7` **Cuentagotas** (`Alt + Clic`)
 - **Simetría en tiempo real**: Espejo en ejes `X`, `Y`, `Z`.
+- **Resolución física configurable**: elige vóxeles de `0,25 cm`, `0,5 cm` o `1 cm` por lado. Los archivos de proyecto conservan esta escala y las medidas físicas se muestran al MCP.
 - **Historial completo**: Deshacer (`Ctrl+Z`) y Rehacer (`Ctrl+Y`).
 - **Formatos soportados**:
   - Proyecto nativo `.vxst` (guarda partes, pivotes, rotaciones, paleta y vóxeles).
@@ -89,8 +90,9 @@ Para usar el proyecto desde la raíz sin compilar release, `command` puede ser `
 
 | Herramienta | Para qué sirve |
 |---|---|
-| `voxel_create_project` | Crea un proyecto con plantilla `blank`, `prop` o `humanoid`. |
-| `voxel_generate` | Genera una primitiva (`box`, `sphere`, `ellipsoid`, `cylinder`, `cone`, `pyramid`) en una parte, creándola si no existe. Soporta `hollow` y `mirror`. |
+| `voxel_create_project` | Crea un proyecto con plantilla `blank`, `prop` o `humanoid`; acepta `voxel_size_cm` (`0.25`, `0.5` o `1.0`). |
+| `voxel_set_voxel_size` | Cambia el tamaño físico de un voxel en el proyecto actual. |
+| `voxel_generate` | Genera una primitiva (`box`, `sphere`, `ellipsoid`, `cylinder`, `cone`, `pyramid`) en una parte, creándola si no existe. Acepta dimensiones en vóxeles (`size`) o centímetros (`size_cm`); soporta `hollow` y `mirror`. |
 | `voxel_edit` | Edita vóxeles con `set`, `clear`, `paint`, `fill`, `box` o `brush` (modos `add`, `paint`, `erase`). |
 | `voxel_add_part` | Añade una parte con nombre, tamaño, offset y padre opcional. |
 | `voxel_set_parent` | Reasigna el padre de una parte o la convierte en parte raíz (`parent_id: null`). |
@@ -108,7 +110,7 @@ Para usar el proyecto desde la raíz sin compilar release, `command` puede ser `
 
 - `part`: nombre de la parte. Si no existe, se crea.
 - `shape`: `box`, `sphere`, `ellipsoid`, `cylinder`, `cone` o `pyramid`.
-- `size`: tres dimensiones en vóxeles. Para `box` es `[ancho, alto, profundidad]`; para `sphere`/`ellipsoid` son diámetros; para `cylinder`/`cone` dependen del eje (`axis`, por defecto `y`): `[diámetro, alto, diámetro]`; para `pyramid` con eje `y` es `[ancho_base, alto, profundidad_base]`.
+- `size` o `size_cm` (exactamente uno): dimensiones en vóxeles o centímetros. `size_cm` se convierte usando la resolución del proyecto y redondea al voxel más cercano. Para `box` el orden es `[ancho, alto, profundidad]`; para `sphere`/`ellipsoid` son diámetros; para `cylinder`/`cone` dependen del eje (`axis`, por defecto `y`): `[diámetro, alto, diámetro]`; para `pyramid` con eje `y` es `[ancho_base, alto, profundidad_base]`.
 - `center`: vóxel centro. Por defecto, el centro de la parte (o el medio de `part_size`/un cubo de 32 para una parte nueva).
 - `color`: índice de paleta `1-255` (0 es vacío).
 - `hollow`: deja solo la cáscara y elimina el interior.
@@ -144,7 +146,11 @@ Ejemplo: pincel de pintura en la cabeza y borrado de una caja:
 
 ### Inspección y exportación
 
-`voxel_get_project` devuelve el resumen del proyecto (partes, ids, tamaños, vóxeles, animaciones) y, si pasas `part`/`part_id` con `include_voxels: true`, la lista de vóxeles. Usa `max_voxels` (por defecto 5000, máximo 100000) para acotar la respuesta; incluye `truncated` cuando hay más vóxeles.
+`voxel_get_project` devuelve el resumen del proyecto (incluido `voxel_size_cm`, partes, tamaños físicos en cm, vóxeles y animaciones) y, si pasas `part`/`part_id` con `include_voxels: true`, la lista de vóxeles. Usa `max_voxels` (por defecto 5000, máximo 100000) para acotar la respuesta; incluye `truncated` cuando hay más vóxeles.
+
+La escala se puede escoger también desde el selector de la barra superior. Cambiarla modifica el tamaño físico interpretado de los voxeles existentes. Para generar un modelo de dimensiones físicas fijas con más detalle, selecciona una resolución fina y pasa `size_cm`. Ejemplo: una caja de 30 cm de ancho equivale a 30, 60 o 120 voxeles con resoluciones de 1, 0,5 o 0,25 cm, respectivamente.
+
+Los formatos `.vxls` y `.vxst` guardan la escala física. La importación `.vox` usa 1 cm por voxel porque MagicaVoxel no incluye esta unidad; la exportación `.vox` conserva la cuadrícula, pero no la escala física. Las exportaciones `.obj` y `.ply` usan metros.
 
 Los proyectos viven en memoria. Exporta antes de cerrar el servidor si quieres conservarlos:
 

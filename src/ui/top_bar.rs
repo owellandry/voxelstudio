@@ -1,5 +1,6 @@
 use crate::routes::public::TemplateId;
 use crate::shared::theme::{ACCENT_AMBER, ACCENT_BLUE, BG_ELEVATED, BORDER_SUBTLE, TEXT_MUTED};
+use crate::domain::entities::voxel::VOXEL_SIZES_CM;
 use crate::shared::types::StudioMode;
 use crate::ui::app::VoxelStudioApp;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke};
@@ -315,6 +316,37 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let current_voxel_size = app.studio.project.voxel_size_cm;
+                    let mut selected_voxel_size = current_voxel_size;
+                    let selected_label = if current_voxel_size == 0.25 {
+                        "0.25 cm / voxel"
+                    } else if current_voxel_size == 0.5 {
+                        "0.5 cm / voxel"
+                    } else {
+                        "1 cm / voxel"
+                    };
+                    egui::ComboBox::from_id_salt("voxel_size_cm")
+                        .selected_text(selected_label)
+                        .show_ui(ui, |ui| {
+                            for size_cm in VOXEL_SIZES_CM {
+                                let label = if size_cm == 1.0 {
+                                    "1 cm / voxel".to_string()
+                                } else {
+                                    format!("{size_cm:.2} cm / voxel")
+                                };
+                                ui.selectable_value(&mut selected_voxel_size, size_cm, label);
+                            }
+                        })
+                        .response
+                        .on_hover_text(
+                            "Tamaño físico de cada voxel. Afecta las medidas del modelo y exportaciones OBJ/PLY.",
+                        );
+                    if selected_voxel_size != current_voxel_size {
+                        app.studio.push_undo();
+                        app.studio.project.voxel_size_cm = selected_voxel_size;
+                        app.sync_gpu_transforms_and_anim();
+                    }
+
                     egui::Frame::NONE
                         .fill(BG_ELEVATED)
                         .corner_radius(CornerRadius::same(5))

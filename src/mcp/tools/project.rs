@@ -3,6 +3,7 @@ use super::helpers::{
     ToolResult, MAX_READ_VOXELS,
 };
 use crate::application::studio_service::StudioService;
+use crate::domain::entities::voxel::VOXEL_SIZES_CM;
 use crate::routes::public::TemplateId;
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -26,10 +27,36 @@ pub fn tool_create_project(
             service.project.name = name.trim().to_string();
         }
     }
+    if let Some(size_cm) = super::helpers::opt_f32(args, "voxel_size_cm")? {
+        if !VOXEL_SIZES_CM.contains(&size_cm) {
+            return Err("'voxel_size_cm' must be 0.25, 0.5 or 1.0".to_string());
+        }
+        service.project.voxel_size_cm = size_cm;
+    }
     let summary = project_summary(&service.project);
     ok(json!({
         "summary": format!("Project created: {}", summary["name"]),
         "project": summary,
+    }))
+}
+
+pub fn tool_set_voxel_size(
+    service: &mut StudioService,
+    args: &Map<String, Value>,
+) -> ToolResult {
+    let size_cm = super::helpers::opt_f32(args, "voxel_size_cm")?
+        .ok_or_else(|| "'voxel_size_cm' is required".to_string())?;
+    if !VOXEL_SIZES_CM.contains(&size_cm) {
+        return Err("'voxel_size_cm' must be 0.25, 0.5 or 1.0".to_string());
+    }
+    if service.project.voxel_size_cm != size_cm {
+        service.push_undo();
+        service.project.voxel_size_cm = size_cm;
+    }
+    ok(json!({
+        "summary": format!("Voxel size set to {size_cm} cm"),
+        "voxel_size_cm": size_cm,
+        "project": project_summary(&service.project),
     }))
 }
 

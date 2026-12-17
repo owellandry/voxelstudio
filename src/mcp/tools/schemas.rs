@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 pub fn tool_create_project_schema() -> Value {
     json!({
         "name": "voxel_create_project",
-        "description": "Create a new project from a template: blank voxel canvas, a 16x16x16 prop, or the humanoid character template.",
+        "description": "Create a new project from a template and choose the physical edge length of each voxel.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -16,6 +16,11 @@ pub fn tool_create_project_schema() -> Value {
                 "name": {
                     "type": "string",
                     "description": "Optional project name."
+                },
+                "voxel_size_cm": {
+                    "type": "number",
+                    "enum": [0.25, 0.5, 1.0],
+                    "description": "Physical edge length of each voxel in centimeters. Defaults to 1.0 cm. Use smaller voxels for finer detail at the same physical object size."
                 }
             },
             "required": ["template"],
@@ -27,7 +32,7 @@ pub fn tool_create_project_schema() -> Value {
 pub fn tool_generate_schema() -> Value {
     json!({
         "name": "voxel_generate",
-        "description": "Generate a primitive voxel shape in a part, creating the part when it does not exist. Supports box, sphere, ellipsoid, cylinder, cone and pyramid, with optional hollow shells and mirror symmetry.",
+        "description": "Generate a primitive voxel shape in a part. Specify either size in voxel counts or size_cm in physical centimeters; size_cm is converted using the project's selected voxel size. Smaller voxel sizes let the same object use more voxels and finer detail.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -46,6 +51,13 @@ pub fn tool_generate_schema() -> Value {
                     "minItems": 3,
                     "maxItems": 3,
                     "description": "Extents in voxels. box: [width,height,depth]. sphere/ellipsoid: diameters. cylinder/cone: extents along the selected axis plus two diameters. pyramid: [base_width,height,base_depth] for axis y."
+                },
+                "size_cm": {
+                    "type": "array",
+                    "items": {"type": "number", "exclusiveMinimum": 0},
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "Physical extents in centimeters, in the same axis order as size. Converted to voxel counts using voxel_size_cm; each dimension rounds to the nearest voxel. Use this to keep object dimensions consistent when changing resolution."
                 },
                 "center": {
                     "type": "array",
@@ -87,7 +99,30 @@ pub fn tool_generate_schema() -> Value {
                     "description": "Mirror the generated shape around its center on the given axes."
                 }
             },
-            "required": ["part", "shape", "size", "color"],
+            "required": ["part", "shape", "color"],
+            "oneOf": [
+                {"required": ["size"], "not": {"required": ["size_cm"]}},
+                {"required": ["size_cm"], "not": {"required": ["size"]}}
+            ],
+            "additionalProperties": false
+        }
+    })
+}
+
+pub fn tool_set_voxel_size_schema() -> Value {
+    json!({
+        "name": "voxel_set_voxel_size",
+        "description": "Set the physical size of one voxel for this project. Existing voxel coordinates stay unchanged, so their physical dimensions change with this setting. Use size_cm in voxel_generate to create objects at a target physical size and resolution.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "voxel_size_cm": {
+                    "type": "number",
+                    "enum": [0.25, 0.5, 1.0],
+                    "description": "Voxel edge length in centimeters."
+                }
+            },
+            "required": ["voxel_size_cm"],
             "additionalProperties": false
         }
     })
@@ -311,6 +346,7 @@ pub fn tool_redo_schema() -> Value {
 pub fn all_schemas() -> Vec<Value> {
     vec![
         tool_create_project_schema(),
+        tool_set_voxel_size_schema(),
         tool_generate_schema(),
         tool_edit_schema(),
         tool_add_part_schema(),
