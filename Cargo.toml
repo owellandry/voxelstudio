@@ -1,0 +1,15 @@
+[package]
+name = "voxelstudio"
+version = "0.1.0"
+edition = "2024"
+description = "3D Voxel Art and Character Modeling Studio in Rust"
+
+[dependencies]
+eframe = { version = "0.31", default-features = true, features = ["glow"] }
+egui-phosphor = "0.9"
+flate2 = "1.1"
+glam = "0.29"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rfd = "0.15"
+bytemuck = { version = "1.21", features = ["derive"] }
