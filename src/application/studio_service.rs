@@ -346,7 +346,10 @@ impl StudioService {
             }
         }
         self.push_undo();
-        let part = self.project.active_part_mut()?;
+        let Some(part) = self.project.active_part_mut() else {
+            self.rollback_undo();
+            return None;
+        };
         let before_size = part.size;
         if !part.locked && apply_box(part, start, end, color, mirror) {
             if part.size != before_size {

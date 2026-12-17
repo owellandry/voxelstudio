@@ -151,7 +151,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     {
                         if app.studio.project.active_part().is_some_and(|part| part.locked) {
                             app.studio.status_msg = "La parte activa está bloqueada".to_string();
-                        } else {
+                        } else if app.studio.project.active_part().is_some() {
                             app.studio.push_undo();
                             if let Some(p) = app.studio.project.active_part_mut() {
                                 p.flip_x();
@@ -167,7 +167,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     {
                         if app.studio.project.active_part().is_some_and(|part| part.locked) {
                             app.studio.status_msg = "La parte activa está bloqueada".to_string();
-                        } else {
+                        } else if app.studio.project.active_part().is_some() {
                             app.studio.push_undo();
                             if let Some(p) = app.studio.project.active_part_mut() {
                                 p.hollow();
@@ -183,7 +183,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     {
                         if app.studio.project.active_part().is_some_and(|part| part.locked) {
                             app.studio.status_msg = "La parte activa está bloqueada".to_string();
-                        } else {
+                        } else if app.studio.project.active_part().is_some() {
                             app.studio.push_undo();
                             if let Some(p) = app.studio.project.active_part_mut() {
                                 p.voxels.clear();
@@ -366,6 +366,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                     .project
                                     .set_voxel_size_cm(selected_voxel_size)
                                 {
+                                    app.studio.rollback_undo();
                                     app.studio.status_msg = error;
                                 } else {
                                     app.sync_gpu_all();

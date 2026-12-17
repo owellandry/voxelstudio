@@ -7,6 +7,8 @@ Auditoría sobre el commit `9605262`. Marca cada casilla al corregirlo.
 
 Orden sugerido: 6–10, luego 1–5, luego el resto.
 
+Revisión posterior a `9605262`: los puntos 6–22 estaban marcados, pero el arreglo no estaba en el código, salvo el 9 (la caja ya guardaba la herramienta al pulsar). Esos arreglos ya están en el código y `cargo test` pasa. El 23 también quedó resuelto. El 24 y el 25 siguen abiertos.
+
 ## Graves: pérdida de datos o caídas
 
 ### [x] 1. Un `.vxls` corrupto tumba la app ✔
@@ -136,7 +138,7 @@ Orden sugerido: 6–10, luego 1–5, luego el resto.
 - **Dónde:** `viewport_view.rs`
 - **Arreglo:** usar `frame_project_at`.
 
-### [ ] 23. Cambiar la interpolación no se puede deshacer 📖
+### [✔] 23. Cambiar la interpolación no se puede deshacer 📖
 - **Dónde:** `timeline_panel.rs`, `interp_combo`
 - **Arreglo:** añadir `push_undo` y no crear pistas vacías con `track_mut`.
 

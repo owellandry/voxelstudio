@@ -104,11 +104,10 @@ pub fn tool_transform_part(service: &mut StudioService, args: &Map<String, Value
         ));
     }
     service.push_undo();
-    let part = service
-        .project
-        .parts
-        .get_mut(idx)
-        .ok_or_else(|| "Part not found".to_string())?;
+    let Some(part) = service.project.parts.get_mut(idx) else {
+        service.rollback_undo();
+        return Err("Part not found".to_string());
+    };
     if let Some(v) = offset {
         part.offset = v;
     }
@@ -131,10 +130,10 @@ pub fn tool_duplicate_part(service: &mut StudioService, args: &Map<String, Value
     let part_id = opt_u64(args, "part_id")?;
     let id = resolve_part_id(&service.project, part_name.as_deref(), part_id)?;
     service.push_undo();
-    let idx = service
-        .project
-        .duplicate_part(id)
-        .ok_or_else(|| format!("Part not found: id {id}"))?;
+    let Some(idx) = service.project.duplicate_part(id) else {
+        service.rollback_undo();
+        return Err(format!("Part not found: id {id}"));
+    };
     let part = service.project.parts[idx].clone();
     ok(json!({
         "summary": format!("Duplicated part as '{}'", part.name),
@@ -152,6 +151,7 @@ pub fn tool_remove_part(service: &mut StudioService, args: &Map<String, Value>) 
     }
     service.push_undo();
     if !service.project.remove_part(id) {
+        service.rollback_undo();
         return Err(format!("Part not found: id {id}"));
     }
     ok(json!({

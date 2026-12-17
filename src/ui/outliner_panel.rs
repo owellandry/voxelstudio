@@ -46,6 +46,8 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                 let id = app.studio.project.parts[idx].id;
                                 app.sync_gpu_part(id);
                                 app.studio.status_msg = "Parte duplicada".to_string();
+                            } else {
+                                app.studio.rollback_undo();
                             }
                         }
                         let can_del = app.studio.project.parts.len() > 1;

@@ -163,11 +163,10 @@ pub fn tool_edit(service: &mut StudioService, args: &Map<String, Value>) -> Tool
     };
 
     service.push_undo();
-    let part = service
-        .project
-        .parts
-        .get_mut(idx)
-        .ok_or_else(|| "Part disappeared".to_string())?;
+    let Some(part) = service.project.parts.get_mut(idx) else {
+        service.rollback_undo();
+        return Err("Part disappeared".to_string());
+    };
 
     let (summary, changed) = match plan {
         EditPlan::Voxels {
@@ -271,7 +270,7 @@ mod tests {
     use super::*;
     use crate::infrastructure::repository_fs::FsProjectRepository;
     use crate::routes::public::PublicRoutes;
-    use serde_json::json;
+    use serde_json::{Map, json};
 
     fn service() -> StudioService {
         StudioService::new(PublicRoutes::resolve(), Box::new(FsProjectRepository))
@@ -292,8 +291,11 @@ mod tests {
     fn paint_reports_each_changed_voxel() {
         let mut service = service();
         edit(&mut service, "set", 4).unwrap();
-        let painted = edit(&mut service, "paint", 8).unwrap();
-        assert!(painted["summary"].as_str().unwrap().contains("Painted 27"));
+        let (painted, _) = edit(&mut service, "paint", 8).unwrap();
+        assert!(painted["summary"]
+            .as_str()
+            .unwrap()
+            .contains("Painted 27"));
     }
 
     #[test]

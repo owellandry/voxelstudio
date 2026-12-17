@@ -45,7 +45,10 @@ pub fn tool_set_voxel_size(service: &mut StudioService, args: &Map<String, Value
     if service.project.voxel_size_cm != size_cm {
         service.project.can_set_voxel_size_cm(size_cm)?;
         service.push_undo();
-        service.project.set_voxel_size_cm(size_cm)?;
+        if let Err(error) = service.project.set_voxel_size_cm(size_cm) {
+            service.rollback_undo();
+            return Err(error);
+        }
     }
     ok(json!({
         "summary": format!("Voxel size set to {size_cm} cm"),
