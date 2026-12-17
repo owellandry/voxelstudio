@@ -19,6 +19,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
         )
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
+                let voxel_size_cm = app.studio.project.voxel_size_cm;
                 studio_card(ui, icons::STACK, "Capas / Partes (Opcional)", |ui| {
                     ui.horizontal(|ui| {
                         if ui
@@ -61,7 +62,6 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     ui.add_space(6.0);
                     let mut vis_changed = false;
                     let mut selected_idx = app.studio.project.active_part_idx;
-                    let voxel_size_cm = app.studio.project.voxel_size_cm;
                     let depths: Vec<usize> = app
                         .studio
                         .project

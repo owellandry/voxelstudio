@@ -105,24 +105,6 @@ pub fn parse_coord(value: &Value) -> Result<VoxelCoord, String> {
     Ok(out)
 }
 
-pub fn req_array3(args: &Map<String, Value>, key: &str) -> Result<[i32; 3], String> {
-    args.get(key)
-        .and_then(Value::as_array)
-        .ok_or_else(|| format!("'{key}' is required and must be an array"))?;
-    let arr = args.get(key).and_then(Value::as_array).unwrap();
-    if arr.len() != 3 {
-        return Err(format!("'{key}' must have exactly 3 items"));
-    }
-    let mut out = [0i32; 3];
-    for (i, item) in arr.iter().enumerate() {
-        let n = item
-            .as_i64()
-            .ok_or_else(|| format!("'{key}': item {i} must be an integer"))?;
-        out[i] = i32::try_from(n).map_err(|_| format!("'{key}': item {i} is out of range"))?;
-    }
-    Ok(out)
-}
-
 pub fn opt_array3(args: &Map<String, Value>, key: &str) -> Result<Option<[i32; 3]>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
