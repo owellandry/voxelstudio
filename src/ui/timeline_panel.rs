@@ -1,3 +1,4 @@
+use crate::shared::components::{drag_commit, DragCommit};
 use crate::shared::theme::{ACCENT_AMBER, ACCENT_BLUE, BG_ELEVATED, BORDER_SUBTLE, TEXT_MUTED};
 use crate::shared::types::{Interpolation, StudioMode};
 use crate::ui::app::VoxelStudioApp;
@@ -103,12 +104,25 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     app.anim.stop();
                 }
 
+                let mut interp_previous: Option<Interpolation> = None;
+                let mut loop_pair: Option<(bool, bool)> = None;
+                let mut loop_edit = DragCommit::default();
+                let mut duration_pair: Option<(u32, u32)> = None;
+                let mut duration_edit = DragCommit::default();
+                let mut fps_pair: Option<(f32, f32)> = None;
+                let mut fps_edit = DragCommit::default();
                 if let Some(clip) = app.studio.project.active_animation_mut() {
-                    if ui
+                    let before_loop = clip.looping;
+                    let loop_response = ui
                         .toggle_value(&mut clip.looping, icons::REPEAT)
-                        .on_hover_text("Bucle (Loop)")
-                        .changed()
-                    {
+                        .on_hover_text("Bucle (Loop)");
+                    if loop_response.changed() {
+                        loop_edit = DragCommit {
+                            changed: true,
+                            started: true,
+                            finished: true,
+                        };
+                        loop_pair = Some((before_loop, clip.looping));
                         clip_changed = true;
                     }
                     ui.separator();
@@ -119,25 +133,32 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                             .color(ACCENT_BLUE),
                     );
                     ui.label(RichText::new("/").color(TEXT_MUTED));
+                    let before_duration = clip.duration;
                     let mut dur_i = clip.duration as i32;
-                    if ui
+                    let duration_response = ui
                         .add(egui::DragValue::new(&mut dur_i).range(4..=600).speed(1))
-                        .on_hover_text("Duración total en frames")
-                        .changed()
-                    {
+                        .on_hover_text("Duración total en frames");
+                    if duration_response.changed() {
                         clip.duration = dur_i.max(4) as u32;
                         clip_changed = true;
                     }
+                    duration_edit = drag_commit(&duration_response);
+                    if duration_edit.started {
+                        duration_pair = Some((before_duration, clip.duration));
+                    }
 
                     ui.label(RichText::new("FPS:").small().color(TEXT_MUTED));
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut clip.fps)
-                                .range(1.0..=60.0)
-                                .speed(0.5),
-                        )
-                        .changed()
-                    {
+                    let before_fps = clip.fps;
+                    let fps_response = ui.add(
+                        egui::DragValue::new(&mut clip.fps)
+                            .range(1.0..=60.0)
+                            .speed(0.5),
+                    );
+                    fps_edit = drag_commit(&fps_response);
+                    if fps_edit.started {
+                        fps_pair = Some((before_fps, clip.fps));
+                    }
+                    if fps_response.changed() {
                         clip_changed = true;
                     }
                 }
@@ -203,16 +224,99 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                 let frame = app.anim.current_frame_u32();
                                 if let Some(pid) = app.studio.project.active_part().map(|p| p.id) {
                                     if let Some(clip) = app.studio.project.active_animation_mut() {
-                                        if let Some(kf) = clip.track_mut(pid).keyframe_at_mut(frame)
+                                        if let Some(track) = clip
+                                            .tracks
+                                            .iter_mut()
+                                            .find(|track| track.part_id == pid)
                                         {
-                                            kf.interp = interp;
-                                            clip_changed = true;
+                                            if let Some(key) = track.keyframe_at_mut(frame) {
+                                                if key.interp != interp {
+                                                    interp_previous = Some(key.interp);
+                                                    key.interp = interp;
+                                                    clip_changed = true;
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     });
+
+                let clip_index = app.studio.project.active_anim_idx;
+                if let Some((before, after)) = loop_pair {
+                    if loop_edit.started && app.studio.gesture_is_idle() {
+                        if let Some(clip) = app.studio.project.animations.get_mut(clip_index) {
+                            clip.looping = before;
+                        }
+                        app.studio.begin_gesture_named("loop");
+                        if let Some(clip) = app.studio.project.animations.get_mut(clip_index) {
+                            clip.looping = after;
+                        }
+                    }
+                    if loop_edit.finished {
+                        app.studio.end_gesture_named("loop");
+                    }
+                }
+                if let Some((before, after)) = duration_pair {
+                    if duration_edit.started && app.studio.gesture_is_idle() {
+                        if let Some(clip) = app.studio.project.animations.get_mut(clip_index) {
+                            clip.duration = before;
+                        }
+                        app.studio.begin_gesture_named("duration");
+                        if let Some(clip) = app.studio.project.animations.get_mut(clip_index) {
+                            clip.duration = after;
+                        }
+                    }
+                    if duration_edit.finished {
+                        app.studio.end_gesture_named("duration");
+                    }
+                }
+                if let Some((before, after)) = fps_pair {
+                    if fps_edit.started && app.studio.gesture_is_idle() {
+                        if let Some(clip) = app.studio.project.animations.get_mut(clip_index) {
+                            clip.fps = before;
+                        }
+                        app.studio.begin_gesture_named("fps");
+                        if let Some(clip) = app.studio.project.animations.get_mut(clip_index) {
+                            clip.fps = after;
+                        }
+                    }
+                    if fps_edit.finished {
+                        app.studio.end_gesture_named("fps");
+                    }
+                }
+                if let Some(previous) = interp_previous {
+                    let frame = app.anim.current_frame_u32();
+                    let part_id = app.studio.project.active_part().map(|part| part.id);
+                    let current = app.anim.default_interp;
+                    if let Some(part_id) = part_id {
+                        if app.studio.gesture_is_idle() {
+                            if let Some(key) = app.studio.project.animations.get_mut(clip_index)
+                                .and_then(|clip| {
+                                    clip.tracks
+                                        .iter_mut()
+                                        .find(|track| track.part_id == part_id)
+                                })
+                                .and_then(|track| track.keyframe_at_mut(frame))
+                            {
+                                key.interp = previous;
+                            }
+                            app.studio.begin_gesture_named("interp");
+                            if let Some(key) = app.studio.project.animations.get_mut(clip_index)
+                                .and_then(|clip| {
+                                    clip.tracks
+                                        .iter_mut()
+                                        .find(|track| track.part_id == part_id)
+                                })
+                                .and_then(|track| track.keyframe_at_mut(frame))
+                            {
+                                key.interp = current;
+                            }
+                        }
+                        app.studio.end_gesture_named("interp");
+                    }
+                }
             });
 
             if new_clip {

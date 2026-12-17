@@ -26,10 +26,14 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                             ui.spacing_mut().item_spacing.x = 5.0;
                             ui.label(RichText::new(icons::CUBE).color(Color32::WHITE).size(14.0));
                             ui.label(
-                                RichText::new("VOXELSTUDIO")
-                                    .strong()
-                                    .size(12.5)
-                                    .color(Color32::WHITE),
+                                RichText::new(if app.studio.dirty {
+                                    "VOXELSTUDIO *"
+                                } else {
+                                    "VOXELSTUDIO"
+                                })
+                                .strong()
+                                .size(12.5)
+                                .color(Color32::WHITE),
                             );
                         });
                     });
@@ -41,21 +45,21 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         .button(format!("{}  Plantilla Humanoide (.vxls)", icons::PERSON))
                         .clicked()
                     {
-                        app.load_template(TemplateId::HumanoidVxls);
+                        app.request_template(TemplateId::HumanoidVxls);
                         ui.close_menu();
                     }
                     if ui
                         .button(format!("{}  Nuevo Modelo Voxel Libre", icons::GRID_FOUR))
                         .clicked()
                     {
-                        app.load_template(TemplateId::BlankScene);
+                        app.request_template(TemplateId::BlankScene);
                         ui.close_menu();
                     }
                     if ui
                         .button(format!("{}  Nuevo Objeto 16x16x16", icons::CUBE))
                         .clicked()
                     {
-                        app.load_template(TemplateId::SmallProp);
+                        app.request_template(TemplateId::SmallProp);
                         ui.close_menu();
                     }
                     ui.separator();
@@ -67,7 +71,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         .clicked()
                     {
                         ui.close_menu();
-                        app.open_project_dialog();
+                        app.request_open_project();
                     }
                     if ui
                         .button(format!(
@@ -145,11 +149,15 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         .button(format!("{}  Voltear Parte en X", icons::FLIP_HORIZONTAL))
                         .clicked()
                     {
-                        app.studio.push_undo();
-                        if let Some(p) = app.studio.project.active_part_mut() {
-                            p.flip_x();
-                            let id = p.id;
-                            app.sync_gpu_part(id);
+                        if app.studio.project.active_part().is_some_and(|part| part.locked) {
+                            app.studio.status_msg = "La parte activa está bloqueada".to_string();
+                        } else {
+                            app.studio.push_undo();
+                            if let Some(p) = app.studio.project.active_part_mut() {
+                                p.flip_x();
+                                let id = p.id;
+                                app.sync_gpu_part(id);
+                            }
                         }
                         ui.close_menu();
                     }
@@ -157,11 +165,15 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         .button(format!("{}  Ahuecar Parte (Hollow)", icons::CUBE_FOCUS))
                         .clicked()
                     {
-                        app.studio.push_undo();
-                        if let Some(p) = app.studio.project.active_part_mut() {
-                            p.hollow();
-                            let id = p.id;
-                            app.sync_gpu_part(id);
+                        if app.studio.project.active_part().is_some_and(|part| part.locked) {
+                            app.studio.status_msg = "La parte activa está bloqueada".to_string();
+                        } else {
+                            app.studio.push_undo();
+                            if let Some(p) = app.studio.project.active_part_mut() {
+                                p.hollow();
+                                let id = p.id;
+                                app.sync_gpu_part(id);
+                            }
                         }
                         ui.close_menu();
                     }
@@ -169,11 +181,15 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         .button(format!("{}  Vaciar Parte Activa", icons::TRASH))
                         .clicked()
                     {
-                        app.studio.push_undo();
-                        if let Some(p) = app.studio.project.active_part_mut() {
-                            p.voxels.clear();
-                            let id = p.id;
-                            app.sync_gpu_part(id);
+                        if app.studio.project.active_part().is_some_and(|part| part.locked) {
+                            app.studio.status_msg = "La parte activa está bloqueada".to_string();
+                        } else {
+                            app.studio.push_undo();
+                            if let Some(p) = app.studio.project.active_part_mut() {
+                                p.voxels.clear();
+                                let id = p.id;
+                                app.sync_gpu_part(id);
+                            }
                         }
                         ui.close_menu();
                     }
@@ -276,7 +292,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     .on_hover_text("Abrir proyecto (.vxls / .vxst / .vox)")
                     .clicked()
                 {
-                    app.open_project_dialog();
+                    app.request_open_project();
                 }
                 if ui
                     .button(icons::FLOPPY_DISK)

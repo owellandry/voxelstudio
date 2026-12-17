@@ -163,7 +163,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     }
                     if let Some(idx) = toggle_visible {
                         let next = !app.studio.project.parts[idx].visible;
-                        latch_copy(
+                        latch_value(
                             &mut app.studio,
                             "visibility",
                             true,
@@ -175,7 +175,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     }
                     if let Some(idx) = toggle_locked {
                         let next = !app.studio.project.parts[idx].locked;
-                        latch_copy(
+                        latch_value(
                             &mut app.studio,
                             "lock",
                             true,
@@ -523,13 +523,11 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         "El volumen no puede ser menor que los vóxeles existentes".to_string();
                 }
                 if reset_rotation && app.studio.project.parts[part_idx].rotation_deg != [0.0; 3] {
-                    let before = app.studio.project.parts[part_idx].rotation_deg;
                     if app.studio.gesture_is_idle() {
                         app.studio.begin_gesture_named("reset-rotation");
                     }
                     app.studio.project.parts[part_idx].rotation_deg = [0.0; 3];
                     app.studio.end_gesture_named("reset-rotation");
-                    let _ = before;
                     transform_changed = true;
                 }
                 if center_pivot {
@@ -601,4 +599,23 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                 }
             });
         });
+}
+
+fn latch_value<T: Clone>(
+    studio: &mut StudioService,
+    owner: &'static str,
+    started: bool,
+    finished: bool,
+    before: T,
+    after: T,
+    write: impl Fn(&mut VoxelProject, T),
+) {
+    if started && studio.gesture_is_idle() {
+        write(&mut studio.project, before);
+        studio.begin_gesture_named(owner);
+        write(&mut studio.project, after);
+    }
+    if finished {
+        studio.end_gesture_named(owner);
+    }
 }

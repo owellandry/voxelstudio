@@ -1,4 +1,4 @@
-use crate::shared::components::{studio_card, tool_rail_button};
+use crate::shared::components::{drag_commit, studio_card, tool_rail_button};
 use crate::shared::theme::{ACCENT_BLUE, BG_PANEL, BORDER_SUBTLE, TEXT_MUTED};
 use crate::shared::types::{StudioMode, ToolKind};
 use crate::ui::app::VoxelStudioApp;
@@ -129,14 +129,26 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                 ui.add_space(8.0);
 
                 studio_card(ui, icons::PALETTE, "Paleta de Colores", |ui| {
-                    let mut rgba = app.studio.project.color_rgba(app.studio.selected_color);
+                    let color_index = app.studio.selected_color as usize;
+                    let before_rgba = app.studio.project.color_rgba(app.studio.selected_color);
+                    let mut rgba = before_rgba;
                     let mut srgba =
                         Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
                     ui.horizontal(|ui| {
-                        if ui.color_edit_button_srgba(&mut srgba).changed() {
+                        let color_response = ui.color_edit_button_srgba(&mut srgba);
+                        if color_response.changed() {
                             rgba = [srgba.r(), srgba.g(), srgba.b(), 255];
-                            app.studio.project.palette[app.studio.selected_color as usize] = rgba;
+                            app.studio.project.palette[color_index] = rgba;
                             app.sync_gpu_all();
+                        }
+                        let color_edit = drag_commit(&color_response);
+                        if color_edit.started && app.studio.gesture_is_idle() {
+                            app.studio.project.palette[color_index] = before_rgba;
+                            app.studio.begin_gesture_named("palette");
+                            app.studio.project.palette[color_index] = rgba;
+                        }
+                        if color_edit.finished {
+                            app.studio.end_gesture_named("palette");
                         }
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;

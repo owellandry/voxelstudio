@@ -2,7 +2,7 @@ use crate::domain::entities::animation::AnimationClip;
 use crate::domain::entities::voxel::{VoxelPart, VoxelProject};
 use crate::domain::services::mesher::build_part_mesh;
 use glam::{Mat3, Vec3};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -334,6 +334,7 @@ pub fn import_vox(vox_path: &Path) -> Result<VoxelProject, String> {
     let mut palette = VoxelProject::default_palette();
     let mut parts: Vec<VoxelPart> = Vec::new();
     let mut pending_size: Option<[i32; 3]> = None;
+    let mut nodes: HashMap<i32, VoxNode> = HashMap::new();
     let mut pos = 8usize;
 
     if pos + 12 <= data.len() && &data[pos..pos + 4] == b"MAIN" {
@@ -387,10 +388,24 @@ pub fn import_vox(vox_path: &Path) -> Result<VoxelProject, String> {
                     chunk[off + 3].max(255),
                 ];
             }
+        } else if id == b"nTRN" {
+            if let Some((node_id, node)) = parse_transform_node(chunk) {
+                nodes.insert(node_id, node);
+            }
+        } else if id == b"nGRP" {
+            if let Some((node_id, node)) = parse_group_node(chunk) {
+                nodes.insert(node_id, node);
+            }
+        } else if id == b"nSHP" {
+            if let Some((node_id, node)) = parse_shape_node(chunk) {
+                nodes.insert(node_id, node);
+            }
         }
 
         pos += content_size;
     }
+
+    apply_vox_scene(&mut parts, &nodes);
 
     if parts.is_empty() {
         return Err("El archivo .vox no contiene modelos XYZI".to_string());
@@ -414,4 +429,186 @@ pub fn import_vox(vox_path: &Path) -> Result<VoxelProject, String> {
         active_anim_idx: 0,
         next_anim_id: 2,
     })
+}
+
+enum VoxNode {
+    Transform { child: i32, translation: [i32; 3] },
+    Group { children: Vec<i32> },
+    Shape { models: Vec<i32> },
+}
+
+fn parse_transform_node(chunk: &[u8]) -> Option<(i32, VoxNode)> {
+    let mut pos = 0usize;
+    let node_id = read_i32(chunk, &mut pos)?;
+    let _attributes = read_dict(chunk, &mut pos)?;
+    let child = read_i32(chunk, &mut pos)?;
+    let _reserved = read_i32(chunk, &mut pos)?;
+    let _layer = read_i32(chunk, &mut pos)?;
+    let frames = read_i32(chunk, &mut pos)?;
+    if frames < 0 {
+        return None;
+    }
+    let mut translation = [0; 3];
+    for frame in 0..frames {
+        let attributes = read_dict(chunk, &mut pos)?;
+        if frame == 0 {
+            if let Some(value) = attributes.iter().find(|(key, _)| key == "_t").map(|(_, value)| value) {
+                translation = parse_translation(value);
+            }
+        }
+    }
+    Some((
+        node_id,
+        VoxNode::Transform {
+            child,
+            translation,
+        },
+    ))
+}
+
+fn parse_group_node(chunk: &[u8]) -> Option<(i32, VoxNode)> {
+    let mut pos = 0usize;
+    let node_id = read_i32(chunk, &mut pos)?;
+    let _attributes = read_dict(chunk, &mut pos)?;
+    let count = read_i32(chunk, &mut pos)?;
+    if count < 0 {
+        return None;
+    }
+    let mut children = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        children.push(read_i32(chunk, &mut pos)?);
+    }
+    Some((node_id, VoxNode::Group { children }))
+}
+
+fn parse_shape_node(chunk: &[u8]) -> Option<(i32, VoxNode)> {
+    let mut pos = 0usize;
+    let node_id = read_i32(chunk, &mut pos)?;
+    let _attributes = read_dict(chunk, &mut pos)?;
+    let count = read_i32(chunk, &mut pos)?;
+    if count < 0 {
+        return None;
+    }
+    let mut models = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        models.push(read_i32(chunk, &mut pos)?);
+        let _model_attributes = read_dict(chunk, &mut pos)?;
+    }
+    Some((node_id, VoxNode::Shape { models }))
+}
+
+fn read_i32(data: &[u8], pos: &mut usize) -> Option<i32> {
+    let bytes: [u8; 4] = data.get(*pos..*pos + 4)?.try_into().ok()?;
+    *pos += 4;
+    Some(i32::from_le_bytes(bytes))
+}
+
+fn read_string(data: &[u8], pos: &mut usize) -> Option<String> {
+    let len = read_i32(data, pos)?;
+    if len < 0 {
+        return None;
+    }
+    let len = len as usize;
+    let bytes = data.get(*pos..*pos + len)?;
+    *pos += len;
+    Some(String::from_utf8_lossy(bytes).into_owned())
+}
+
+fn read_dict(data: &[u8], pos: &mut usize) -> Option<Vec<(String, String)>> {
+    let count = read_i32(data, pos)?;
+    if !(0..=4096).contains(&count) {
+        return None;
+    }
+    let mut pairs = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        pairs.push((read_string(data, pos)?, read_string(data, pos)?));
+    }
+    Some(pairs)
+}
+
+fn parse_translation(value: &str) -> [i32; 3] {
+    let mut coords = [0; 3];
+    for (axis, token) in value.split_whitespace().take(3).enumerate() {
+        coords[axis] = token.parse().unwrap_or(0);
+    }
+    coords
+}
+
+fn apply_vox_scene(parts: &mut Vec<VoxelPart>, nodes: &HashMap<i32, VoxNode>) {
+    if parts.is_empty() || !nodes.contains_key(&0) {
+        return;
+    }
+    let mut placed = vec![false; parts.len()];
+    let mut copies = Vec::new();
+    place_vox_node(0, [0; 3], parts, nodes, &mut placed, &mut copies, 0);
+    parts.extend(copies);
+    for (index, part) in parts.iter_mut().enumerate() {
+        part.id = index as u64 + 1;
+    }
+}
+
+fn place_vox_node(
+    node_id: i32,
+    origin: [i32; 3],
+    parts: &mut [VoxelPart],
+    nodes: &HashMap<i32, VoxNode>,
+    placed: &mut [bool],
+    copies: &mut Vec<VoxelPart>,
+    depth: u8,
+) {
+    if depth > 32 {
+        return;
+    }
+    let Some(node) = nodes.get(&node_id) else {
+        return;
+    };
+    match node {
+        VoxNode::Transform { child, translation } => {
+            let next = [
+                origin[0].saturating_add(translation[0]),
+                origin[1].saturating_add(translation[1]),
+                origin[2].saturating_add(translation[2]),
+            ];
+            place_vox_node(*child, next, parts, nodes, placed, copies, depth + 1);
+        }
+        VoxNode::Group { children } => {
+            for child in children {
+                place_vox_node(*child, origin, parts, nodes, placed, copies, depth + 1);
+            }
+        }
+        VoxNode::Shape { models } => {
+            for model in models {
+                let Some(index) = usize::try_from(*model).ok() else {
+                    continue;
+                };
+                if index >= parts.len() {
+                    continue;
+                }
+                let offset = vox_translation_to_offset(origin, &parts[index]);
+                if !placed[index] {
+                    parts[index].offset = offset;
+                    placed[index] = true;
+                } else {
+                    let mut copy = parts[index].clone();
+                    copy.offset = offset;
+                    copies.push(copy);
+                }
+            }
+        }
+    }
+}
+
+/// MagicaVoxel is Z-up. Imported voxels already swap Y/Z, so the translation does too.
+/// `offset` places the model's corner, while the part pivot sits at the bottom center.
+fn vox_translation_to_offset(vox_translation: [i32; 3], part: &VoxelPart) -> [f32; 3] {
+    let studio = [
+        vox_translation[0] as f32,
+        vox_translation[2] as f32,
+        vox_translation[1] as f32,
+    ];
+    [
+        studio[0] + part.pivot[0],
+        studio[1] + part.pivot[1],
+        studio[2] + part.pivot[2],
+    ]
 }

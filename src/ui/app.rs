@@ -160,11 +160,24 @@ pub struct VoxelStudioApp {
     pub focus_active_part: bool,
     pub hover_hit: Option<RaycastHit>,
     oem102_was_down: bool,
+    unsaved_prompt: Option<UnsavedAction>,
+    allow_close: bool,
     pub shared_gpu: Arc<Mutex<SharedGpuState>>,
 }
 
+#[derive(Clone, Copy)]
+enum UnsavedAction {
+    Close,
+    Open,
+    Template(TemplateId),
+}
+
 impl VoxelStudioApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, boot: KernelBootContext) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        boot: KernelBootContext,
+        initial_project: Option<std::path::PathBuf>,
+    ) -> Self {
         theme::apply_studio_theme(&cc.egui_ctx);
 
         let studio = StudioService::new(boot.public_routes, boot.repository);
@@ -190,7 +203,7 @@ impl VoxelStudioApp {
             },
         }));
 
-        Self {
+        let mut app = Self {
             studio,
             anim: AnimationService::default(),
             camera,
@@ -202,8 +215,19 @@ impl VoxelStudioApp {
             focus_active_part: false,
             hover_hit: None,
             oem102_was_down: false,
+            unsaved_prompt: None,
+            allow_close: false,
             shared_gpu,
+        };
+        if let Some(path) = initial_project {
+            if let Err(error) = app.studio.open_project(&path) {
+                app.studio.status_msg = error;
+            } else {
+                app.camera.frame_project(&app.studio.project);
+                app.sync_gpu_all();
+            }
         }
+        app
     }
 
     pub fn sync_gpu_part(&mut self, part_id: u64) {
@@ -255,6 +279,22 @@ impl VoxelStudioApp {
     pub fn redo(&mut self) {
         if self.studio.redo() {
             self.sync_gpu_all();
+        }
+    }
+
+    pub fn request_template(&mut self, id: TemplateId) {
+        if self.studio.dirty {
+            self.unsaved_prompt = Some(UnsavedAction::Template(id));
+        } else {
+            self.load_template(id);
+        }
+    }
+
+    pub fn request_open_project(&mut self) {
+        if self.studio.dirty {
+            self.unsaved_prompt = Some(UnsavedAction::Open);
+        } else {
+            self.open_project_dialog();
         }
     }
 
@@ -584,6 +624,8 @@ impl eframe::App for VoxelStudioApp {
         if self.anim.tick(self.mode, &self.studio) {
             ctx.request_repaint();
         }
+        self.sync_window_title(ctx);
+        self.handle_close_request(ctx);
         self.handle_shortcuts(ctx);
         top_bar::render(self, ctx);
         tools_panel::render(self, ctx);
@@ -591,5 +633,102 @@ impl eframe::App for VoxelStudioApp {
         self.render_bottom_bar(ctx);
         timeline_panel::render(self, ctx);
         viewport_view::render(self, ctx);
+        self.show_unsaved_prompt(ctx);
+    }
+}
+
+impl VoxelStudioApp {
+    fn sync_window_title(&self, ctx: &egui::Context) {
+        let marker = if self.studio.dirty { "*" } else { "" };
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
+            "VoxelStudio — {}{marker}",
+            self.studio.project.name
+        )));
+    }
+
+    fn handle_close_request(&mut self, ctx: &egui::Context) {
+        let close_requested = ctx.input(|input| input.viewport().close_requested());
+        if close_requested && self.studio.dirty && !self.allow_close {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.unsaved_prompt = Some(UnsavedAction::Close);
+        }
+    }
+
+    fn show_unsaved_prompt(&mut self, ctx: &egui::Context) {
+        if self.unsaved_prompt.is_none() {
+            return;
+        }
+        let mut save = false;
+        let mut discard = false;
+        let mut cancel = false;
+        egui::Modal::new(egui::Id::new("unsaved_changes")).show(ctx, |ui| {
+            ui.set_width(340.0);
+            ui.heading("Cambios sin guardar");
+            ui.label("Este proyecto tiene cambios que todavía no se han guardado.");
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Guardar").clicked() {
+                    save = true;
+                }
+                if ui.button("No guardar").clicked() {
+                    discard = true;
+                }
+                if ui.button("Cancelar").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if cancel {
+            self.unsaved_prompt = None;
+        } else if save {
+            if self.save_current_or_ask() {
+                self.proceed_unsaved(ctx);
+            }
+        } else if discard {
+            self.proceed_unsaved(ctx);
+        }
+    }
+
+    fn save_current_or_ask(&mut self) -> bool {
+        if let Some(path) = self.studio.current_file.clone() {
+            return match self.studio.save_project(&path) {
+                Ok(()) => true,
+                Err(error) => {
+                    self.studio.status_msg = error;
+                    false
+                }
+            };
+        }
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("VoxelStudio Comprimido", &["vxls"])
+            .set_file_name(&format!(
+                "{}.vxls",
+                self.studio.public_routes.default_export_name
+            ))
+            .save_file()
+        else {
+            return false;
+        };
+        match self.studio.save_project(&path) {
+            Ok(()) => true,
+            Err(error) => {
+                self.studio.status_msg = error;
+                false
+            }
+        }
+    }
+
+    fn proceed_unsaved(&mut self, ctx: &egui::Context) {
+        let Some(action) = self.unsaved_prompt.take() else {
+            return;
+        };
+        match action {
+            UnsavedAction::Close => {
+                self.allow_close = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            UnsavedAction::Open => self.open_project_dialog(),
+            UnsavedAction::Template(id) => self.load_template(id),
+        }
     }
 }

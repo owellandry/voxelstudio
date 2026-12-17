@@ -62,6 +62,18 @@ pub fn tool_set_parent(service: &mut StudioService, args: &Map<String, Value>) -
             return Err("Reparenting would create a cycle".to_string());
         }
     }
+    if service
+        .project
+        .part_by_id(child)
+        .is_some_and(|part| part.parent_id == parent_id)
+    {
+        let child_part = service.project.part_by_id(child).cloned();
+        return ok(json!({
+            "summary": format!("Parent of part {child} is unchanged"),
+            "part": part_summary(child_part.as_ref().expect("child exists")),
+            "project": project_summary(&service.project),
+        }));
+    }
     service.push_undo();
     if !service.project.set_part_parent(child, parent_id) {
         service.rollback_undo();

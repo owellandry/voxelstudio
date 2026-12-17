@@ -14,13 +14,54 @@ const HELP: &str = "VoxelStudio MCP server (stdio JSON-RPC)\n\
 Uso: cargo run -- mcp\n\
 El cliente MCP debe lanzar este proceso y comunicarse por stdin/stdout.";
 
-pub fn run_stdio() {
+pub struct LaunchOptions {
+    pub mcp: bool,
+    pub project: Option<std::path::PathBuf>,
+}
+
+/// Lee `mcp` / `--mcp` / `--stdio` y `--project <ruta>` o `--project=<ruta>`.
+pub fn parse_launch_args<I, S>(args: I) -> LaunchOptions
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let args: Vec<String> = args.into_iter().map(|arg| arg.as_ref().to_string()).collect();
+    let mcp = args
+        .iter()
+        .any(|arg| arg == "mcp" || arg == "--mcp" || arg == "--stdio");
+    let mut project = None;
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if let Some(path) = arg.strip_prefix("--project=") {
+            project = Some(std::path::PathBuf::from(path));
+        } else if arg == "--project" {
+            if let Some(path) = args.get(index + 1) {
+                project = Some(std::path::PathBuf::from(path));
+                index += 1;
+            }
+        }
+        index += 1;
+    }
+    LaunchOptions { mcp, project }
+}
+
+pub fn run_stdio(project: Option<&std::path::Path>) {
     if std::env::args().skip(1).any(|arg| arg == "--help" || arg == "-h") {
         println!("{HELP}");
         return;
     }
 
     let mut session = McpSession::new();
+    if let Some(path) = project {
+        if let Err(error) = session.service.open_project(path) {
+            eprintln!(
+                "[voxelstudio-mcp] no se pudo abrir {}: {error}",
+                path.display()
+            );
+            std::process::exit(1);
+        }
+    }
     let stdin = io::stdin();
     let mut reader = BufReader::new(stdin.lock());
     let stdout = io::stdout();

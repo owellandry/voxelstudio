@@ -162,7 +162,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                             app.studio.box_drag_start = Some((anchor, effective_tool));
                         }
                     } else if let Some(hit) = app.hover_hit {
-                        app.studio.push_undo();
+                        app.studio.begin_gesture_named("stroke");
                         app.studio.stroke_active = true;
                         app.studio.stroke_touched.clear();
                         if let Some(id) = app.studio.apply_point_tool(effective_tool, hit) {
@@ -203,6 +203,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         }
                     }
                 }
+                app.studio.end_gesture_named("stroke");
                 app.studio.stroke_active = false;
                 app.studio.stroke_touched.clear();
             }
@@ -358,11 +359,10 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             if ui.small_button("3/4").clicked() {
-                                app.camera.animate_to(
-                                    app.studio.project.scene_center(),
+                                app.camera.frame_project_at(
+                                    &app.studio.project,
                                     0.55,
                                     0.28,
-                                    44.0,
                                 );
                             }
                             if ui
