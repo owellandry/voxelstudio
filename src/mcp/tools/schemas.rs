@@ -315,13 +315,13 @@ pub fn tool_export_schema() -> Value {
 pub fn tool_preview_schema() -> Value {
     json!({
         "name": "voxel_preview",
-        "description": "Render a PNG contact sheet with eight orthographic model views: top, bottom, front, back, left, right and two front three-quarter views. Defaults to 1920x1080.",
+        "description": "Genera una lámina PNG con ocho vistas del modelo: superior, inferior, frente, atrás, izquierda, derecha y dos ángulos 3/4. El frente mira desde +Z y la derecha desde +X. Tamaño por defecto: 1920x1080.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "Destination .png path."},
-                "width": {"type": "integer", "minimum": 800, "maximum": 4096, "default": 1920},
-                "height": {"type": "integer", "minimum": 450, "maximum": 4096, "default": 1080}
+                "path": {"type": "string", "description": "Ruta de destino con extension .png."},
+                "width": {"type": "integer", "minimum": 800, "maximum": 4096, "default": 1920, "description": "Ancho de la imagen."},
+                "height": {"type": "integer", "minimum": 450, "maximum": 4096, "default": 1080, "description": "Alto de la imagen."}
             },
             "required": ["path"],
             "additionalProperties": false

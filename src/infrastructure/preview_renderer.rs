@@ -293,7 +293,9 @@ fn render_view(
         viewport_y + viewport_height,
     );
     let mut depth = vec![f32::INFINITY; (viewport_width * viewport_height) as usize];
-    let light = Vec3::new(-0.45, 0.85, 0.7).normalize();
+    // Keep the face shown by each camera lit, with a soft world-space fill.
+    let fill_light = Vec3::new(-0.3, 0.8, 0.45).normalize();
+    let light = (eye_direction * 0.68 + fill_light * 0.32).normalize();
 
     for triangle in triangles {
         let vertices = triangle.points.map(|point| {
