@@ -6,7 +6,7 @@ use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke};
 use egui_phosphor::regular as icons;
 
 pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
-    if app.mode == StudioMode::Animation {
+    if app.mode != StudioMode::Modeling {
         return;
     }
     egui::SidePanel::left("tools_panel")
@@ -92,9 +92,21 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     );
                     ui.columns(3, |cols| {
                         let specs = [
-                            ("X", Color32::from_rgb(200, 62, 68), &mut app.studio.mirror.x),
-                            ("Y", Color32::from_rgb(60, 168, 92), &mut app.studio.mirror.y),
-                            ("Z", Color32::from_rgb(64, 126, 232), &mut app.studio.mirror.z),
+                            (
+                                "X",
+                                Color32::from_rgb(200, 62, 68),
+                                &mut app.studio.mirror.x,
+                            ),
+                            (
+                                "Y",
+                                Color32::from_rgb(60, 168, 92),
+                                &mut app.studio.mirror.y,
+                            ),
+                            (
+                                "Z",
+                                Color32::from_rgb(64, 126, 232),
+                                &mut app.studio.mirror.z,
+                            ),
                         ];
                         for (i, (lbl, col, flag)) in specs.into_iter().enumerate() {
                             let active = *flag;

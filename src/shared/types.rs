@@ -5,6 +5,7 @@ pub type VoxelCoord = [i32; 3];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StudioMode {
     Modeling,
+    Rig,
     Animation,
 }
 

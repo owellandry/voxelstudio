@@ -208,7 +208,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                             ui.spacing_mut().item_spacing.x = 3.0;
                             let is_mod = app.mode == StudioMode::Modeling;
                             let mod_btn = egui::Button::new(
-                                RichText::new(format!("{} Modelado", icons::PAINT_BRUSH))
+                                RichText::new(format!("1 {} Modelado", icons::PAINT_BRUSH))
                                     .small()
                                     .strong()
                                     .color(if is_mod { Color32::WHITE } else { TEXT_MUTED }),
@@ -220,15 +220,35 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                             });
                             if ui
                                 .add(mod_btn)
-                                .on_hover_text("Modo Modelado (Ctrl+Shift+<)")
+                                .on_hover_text("Modo Modelado (Ctrl+1)")
                                 .clicked()
                             {
                                 app.switch_to_modeling();
                             }
 
+                            let is_rig = app.mode == StudioMode::Rig;
+                            let rig_btn = egui::Button::new(
+                                RichText::new(format!("2 {} Rig", icons::ARROWS_OUT_CARDINAL))
+                                    .small()
+                                    .strong()
+                                    .color(if is_rig { Color32::WHITE } else { TEXT_MUTED }),
+                            )
+                            .fill(if is_rig {
+                                Color32::from_rgb(65, 112, 136)
+                            } else {
+                                Color32::TRANSPARENT
+                            });
+                            if ui
+                                .add(rig_btn)
+                                .on_hover_text("Modo Rig: jerarquía y pivotes (Ctrl+2)")
+                                .clicked()
+                            {
+                                app.switch_to_rig();
+                            }
+
                             let is_anim = app.mode == StudioMode::Animation;
                             let anim_btn = egui::Button::new(
-                                RichText::new(format!("{} Animación", icons::FILM_SLATE))
+                                RichText::new(format!("3 {} Animación", icons::FILM_SLATE))
                                     .small()
                                     .strong()
                                     .color(if is_anim { Color32::WHITE } else { TEXT_MUTED }),
@@ -240,7 +260,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                             });
                             if ui
                                 .add(anim_btn)
-                                .on_hover_text("Modo Animación (Ctrl+Shift+>)")
+                                .on_hover_text("Modo Animación (Ctrl+3)")
                                 .clicked()
                             {
                                 app.switch_to_animation();

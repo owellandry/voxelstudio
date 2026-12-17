@@ -6,10 +6,11 @@ Estudio 3D en **Rust** dedicado exclusivamente al **modelado Voxel Art y creaci�
 
 - **Lienzo voxel libre al iniciar**: crea modelos desde cero con cubitos. El área de dibujo se amplía al colocar vóxeles fuera de sus bordes o sobre la grilla; no hace falta encajar el modelo en una cabeza o parte predeterminada.
 - **Capas y partes opcionales**: añade capas para organizar el modelo o usa la plantilla humanoide si quieres crear y animar un personaje articulado.
+- **Tres modos de trabajo**: `1 Modelado`, `2 Rig` para jerarquía y pivotes, y `3 Animación` para poses y keyframes. Cambia con `Ctrl+1`, `Ctrl+2` y `Ctrl+3`.
 - **Motor 3D OpenGL (`eframe` + `glow`)** con iluminación direccional + hemisférica, **Ambient Occlusion por vóxel** y bordes de vóxel activables.
 - **Personajes articulados por partes (`Outliner`)**:
-  - Plantilla inicial **Personaje Humanoide** (`Cabeza`, `Torso`, `Brazo Izq`, `Brazo Der`, `Pierna Izq`, `Pierna Der`) con pivotes anatómicos para rotar y posar extremidades.
-  - Añadir, duplicar, eliminar, ocultar, bloquear y redimensionar cada parte (`1..=64` por eje).
+  - Plantilla opcional **Personaje Humanoide** (`Cabeza`, `Torso`, `Brazo Izq`, `Brazo Der`, `Pierna Izq`, `Pierna Der`) con pivotes anatómicos para rotar y posar extremidades.
+  - Añadir, duplicar, eliminar, ocultar, bloquear y redimensionar cada parte.
 - **Herramientas de Voxel Art**:
   - `1` **Añadir** (con pincel `1x1`, `3x3`, `5x5`)
   - `2` **Borrar**
@@ -26,6 +27,8 @@ Estudio 3D en **Rust** dedicado exclusivamente al **modelado Voxel Art y creaci�
 
 ## Controles del Viewport 3D
 
+- `Ctrl+1`: Modelado · `Ctrl+2`: Rig · `Ctrl+3`: Animación
+- **Modo Rig**: clic izquierdo para seleccionar una parte; configura su padre y pivote en el panel derecho.
 - **Clic Izquierdo**: Aplicar herramienta activa
 - **Shift + Clic Izquierdo**: Borrar rápido (en modo Añadir)
 - **Alt + Clic Izquierdo**: Cuentagotas de color

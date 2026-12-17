@@ -352,7 +352,18 @@ impl VoxelStudioApp {
         if self.mode != StudioMode::Modeling {
             self.mode = StudioMode::Modeling;
             self.anim.playing = false;
-            self.studio.status_msg = "Modo Modelado (Ctrl+Shift+<)".to_string();
+            self.studio.status_msg = "Modo Modelado (Ctrl+1)".to_string();
+        }
+    }
+
+    pub fn switch_to_rig(&mut self) {
+        if self.mode != StudioMode::Rig {
+            self.mode = StudioMode::Rig;
+            self.anim.playing = false;
+            self.anim.last_tick = None;
+            self.show_part_bounds = true;
+            self.studio.status_msg =
+                "Modo Rig: selecciona partes y ajusta jerarquía y pivotes (Ctrl+2)".to_string();
         }
     }
 
@@ -363,15 +374,24 @@ impl VoxelStudioApp {
                 self.studio.project.add_animation("Animación 1");
                 self.sync_gpu_transforms_and_anim();
             }
-            self.studio.status_msg =
-                "Modo Animación (Ctrl+Shift+>) — Espacio: Play/Pausa".to_string();
+            self.studio.status_msg = "Modo Animación (Ctrl+3) — Espacio: Play/Pausa".to_string();
         }
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         let mut to_modeling = false;
+        let mut to_rig = false;
         let mut to_animation = false;
         let (focused, ctrl_down, shift_down) = ctx.input(|i| {
+            if i.modifiers.ctrl {
+                if i.key_pressed(egui::Key::Num1) {
+                    to_modeling = true;
+                } else if i.key_pressed(egui::Key::Num2) {
+                    to_rig = true;
+                } else if i.key_pressed(egui::Key::Num3) {
+                    to_animation = true;
+                }
+            }
             if i.modifiers.ctrl && i.modifiers.shift {
                 if i.key_pressed(egui::Key::Comma) {
                     to_modeling = true;
@@ -402,6 +422,8 @@ impl VoxelStudioApp {
 
         if to_modeling {
             self.switch_to_modeling();
+        } else if to_rig {
+            self.switch_to_rig();
         } else if to_animation {
             self.switch_to_animation();
         }
@@ -424,19 +446,19 @@ impl VoxelStudioApp {
                 }
             } else if i.modifiers.ctrl && i.key_pressed(egui::Key::Y) {
                 self.redo();
-            } else if i.key_pressed(egui::Key::Num1) {
+            } else if !i.modifiers.ctrl && i.key_pressed(egui::Key::Num1) {
                 self.studio.tool = ToolKind::Add;
-            } else if i.key_pressed(egui::Key::Num2) {
+            } else if !i.modifiers.ctrl && i.key_pressed(egui::Key::Num2) {
                 self.studio.tool = ToolKind::Erase;
-            } else if i.key_pressed(egui::Key::Num3) {
+            } else if !i.modifiers.ctrl && i.key_pressed(egui::Key::Num3) {
                 self.studio.tool = ToolKind::Paint;
-            } else if i.key_pressed(egui::Key::Num4) {
+            } else if !i.modifiers.ctrl && i.key_pressed(egui::Key::Num4) {
                 self.studio.tool = ToolKind::Fill;
-            } else if i.key_pressed(egui::Key::Num5) {
+            } else if !i.modifiers.ctrl && i.key_pressed(egui::Key::Num5) {
                 self.studio.tool = ToolKind::BoxAdd;
-            } else if i.key_pressed(egui::Key::Num6) {
+            } else if !i.modifiers.ctrl && i.key_pressed(egui::Key::Num6) {
                 self.studio.tool = ToolKind::BoxErase;
-            } else if i.key_pressed(egui::Key::Num7) {
+            } else if !i.modifiers.ctrl && i.key_pressed(egui::Key::Num7) {
                 self.studio.tool = ToolKind::Eyedropper;
             } else if i.key_pressed(egui::Key::X) {
                 self.studio.mirror.x = !self.studio.mirror.x;
@@ -528,10 +550,16 @@ impl VoxelStudioApp {
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let hints = if self.mode == StudioMode::Animation {
-                            "Clic Izq: Elegir Parte  |  Espacio: Play  |  I: Keyframe  |  Ctrl+Shift+<: Modelado"
-                        } else {
-                            "Izq: Editar  |  Shift+Izq: Borrar  |  Alt+Izq: Color  |  Ctrl+Shift+>: Animación"
+                        let hints = match self.mode {
+                            StudioMode::Modeling => {
+                                "Clic: Editar  |  1–7: Herramientas  |  Ctrl+2: Rig  |  Ctrl+3: Animación"
+                            }
+                            StudioMode::Rig => {
+                                "Clic: Elegir Parte  |  Ajusta Padre y Pivote  |  Ctrl+1: Modelado  |  Ctrl+3: Animación"
+                            }
+                            StudioMode::Animation => {
+                                "Clic: Elegir Parte  |  Espacio: Play  |  I: Keyframe  |  Ctrl+1: Modelado  |  Ctrl+2: Rig"
+                            }
                         };
                         ui.label(RichText::new(hints).small().color(TEXT_MUTED));
                     });

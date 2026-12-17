@@ -1,7 +1,5 @@
 use crate::domain::ports::viewport_renderer::RenderOverlayState;
-use crate::domain::services::raycaster::{
-    raycast_part, raycast_project_any_part, screen_to_ray,
-};
+use crate::domain::services::raycaster::{raycast_part, raycast_project_any_part, screen_to_ray};
 use crate::domain::services::sculpt_ops::mirrored_coords;
 use crate::infrastructure::gl_renderer::GlVoxelRenderer;
 use crate::shared::components::draw_orientation_gizmo;
@@ -54,17 +52,16 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                 }
             }
 
-            let (right_down, middle_down, shift_down, alt_down, ctrl_down, delta) =
-                ui.input(|i| {
-                    (
-                        i.pointer.button_down(egui::PointerButton::Secondary),
-                        i.pointer.button_down(egui::PointerButton::Middle),
-                        i.modifiers.shift,
-                        i.modifiers.alt,
-                        i.modifiers.ctrl,
-                        i.pointer.delta(),
-                    )
-                });
+            let (right_down, middle_down, shift_down, alt_down, ctrl_down, delta) = ui.input(|i| {
+                (
+                    i.pointer.button_down(egui::PointerButton::Secondary),
+                    i.pointer.button_down(egui::PointerButton::Middle),
+                    i.modifiers.shift,
+                    i.modifiers.alt,
+                    i.modifiers.ctrl,
+                    i.pointer.delta(),
+                )
+            });
 
             if (right_down || middle_down) && (resp.dragged() || viewport_hovered) {
                 if delta.length_sq() > 0.0 {
@@ -80,21 +77,16 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
 
             app.hover_hit = None;
             if !pointer_over_hud {
-                let pose_ref = pose_frame
-                    .and_then(|f| app.studio.project.active_animation().map(|c| (c, f)));
+                let pose_ref =
+                    pose_frame.and_then(|f| app.studio.project.active_animation().map(|c| (c, f)));
                 if let Some(pointer_pos) = ui.input(|i| i.pointer.hover_pos()) {
                     if avail.contains(pointer_pos) {
                         let local_x = pointer_pos.x - avail.min.x;
                         let local_y = pointer_pos.y - avail.min.y;
-                        let (ray_origin, ray_dir) = screen_to_ray(
-                            local_x,
-                            local_y,
-                            avail.width(),
-                            avail.height(),
-                            inv_vp,
-                        );
+                        let (ray_origin, ray_dir) =
+                            screen_to_ray(local_x, local_y, avail.width(), avail.height(), inv_vp);
 
-                        if app.mode == StudioMode::Animation
+                        if app.mode != StudioMode::Modeling
                             || alt_down
                             || app.studio.tool == ToolKind::Eyedropper
                             || ctrl_down
@@ -137,7 +129,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
             };
 
             if primary_pressed && viewport_hovered {
-                if app.mode == StudioMode::Animation || ctrl_down {
+                if app.mode != StudioMode::Modeling || ctrl_down {
                     if let Some(hit) = app.hover_hit {
                         app.studio.project.active_part_idx = hit.part_idx;
                         app.sync_gpu_transforms_and_anim();
@@ -214,8 +206,8 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
             }
 
             let hover_box = if app.mode == StudioMode::Modeling {
-                let pose_ref = pose_frame
-                    .and_then(|f| app.studio.project.active_animation().map(|c| (c, f)));
+                let pose_ref =
+                    pose_frame.and_then(|f| app.studio.project.active_animation().map(|c| (c, f)));
                 app.hover_hit.and_then(|hit| {
                     let part = app.studio.project.parts.get(hit.part_idx)?;
                     let mat = app.studio.project.part_world_matrix(part.id, pose_ref);
@@ -243,8 +235,8 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
             };
 
             let box_drag_preview = if app.mode == StudioMode::Modeling {
-                let pose_ref = pose_frame
-                    .and_then(|f| app.studio.project.active_animation().map(|c| (c, f)));
+                let pose_ref =
+                    pose_frame.and_then(|f| app.studio.project.active_animation().map(|c| (c, f)));
                 app.studio.box_drag_start.and_then(|start| {
                     let hit = app.hover_hit?;
                     let part = app.studio.project.active_part()?;
@@ -346,9 +338,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     });
             });
 
-            if let Some((target_yaw, target_pitch)) =
-                draw_orientation_gizmo(ui, gizmo_rect, view)
-            {
+            if let Some((target_yaw, target_pitch)) = draw_orientation_gizmo(ui, gizmo_rect, view) {
                 let dist = app.camera.distance;
                 let tgt = app.camera.target;
                 app.camera.animate_to(tgt, target_yaw, target_pitch, dist);

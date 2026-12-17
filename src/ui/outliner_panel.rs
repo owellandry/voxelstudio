@@ -169,10 +169,10 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                 let mut new_parent_req: Option<(u64, Option<u64>)> = None;
                 let mut anim_pose_edit: Option<(u64, [f32; 3], [f32; 3])> = None;
 
-                let card_title = if app.mode == StudioMode::Animation {
-                    "Pose Animada (Frame Actual)"
-                } else {
-                    "Transformación Base"
+                let card_title = match app.mode {
+                    StudioMode::Modeling => "Transformación Base",
+                    StudioMode::Rig => "Configurar Rig",
+                    StudioMode::Animation => "Pose Animada (Frame Actual)",
                 };
 
                 let pose_override = (app.mode == StudioMode::Animation)
@@ -202,30 +202,39 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     if let Some((part_id, curr_parent, part_center, mut anim_off, mut anim_rot)) =
                         active_info
                     {
-                        let curr_parent_label = parent_options
-                            .iter()
-                            .find(|(id, _)| *id == curr_parent)
-                            .map(|(_, name)| name.as_str())
-                            .unwrap_or("(Ninguno — Raíz)");
+                        if app.mode == StudioMode::Rig {
+                            let curr_parent_label = parent_options
+                                .iter()
+                                .find(|(id, _)| *id == curr_parent)
+                                .map(|(_, name)| name.as_str())
+                                .unwrap_or("(Ninguno — Raíz)");
 
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(icons::LINK).small().color(TEXT_MUTED));
-                            ui.label(RichText::new("Padre:").small().color(TEXT_MUTED));
-                            egui::ComboBox::from_id_salt("parent_combo")
-                                .selected_text(curr_parent_label)
-                                .width(155.0)
-                                .show_ui(ui, |ui| {
-                                    for (opt_id, opt_name) in &parent_options {
-                                        if ui
-                                            .selectable_label(*opt_id == curr_parent, opt_name)
-                                            .clicked()
-                                            && *opt_id != curr_parent
-                                        {
-                                            new_parent_req = Some((part_id, *opt_id));
+                            ui.label(
+                                RichText::new(
+                                    "Selecciona una parte en el viewport y asígnale su padre.",
+                                )
+                                .small()
+                                .color(TEXT_MUTED),
+                            );
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(icons::LINK).small().color(TEXT_MUTED));
+                                ui.label(RichText::new("Padre:").small().color(TEXT_MUTED));
+                                egui::ComboBox::from_id_salt("parent_combo")
+                                    .selected_text(curr_parent_label)
+                                    .width(155.0)
+                                    .show_ui(ui, |ui| {
+                                        for (opt_id, opt_name) in &parent_options {
+                                            if ui
+                                                .selectable_label(*opt_id == curr_parent, opt_name)
+                                                .clicked()
+                                                && *opt_id != curr_parent
+                                            {
+                                                new_parent_req = Some((part_id, *opt_id));
+                                            }
                                         }
-                                    }
-                                });
-                        });
+                                    });
+                            });
+                        }
 
                         if let Some(part) = app.studio.project.active_part_mut() {
                             ui.horizontal(|ui| {
@@ -330,40 +339,44 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                 });
                                 transform_dirty |= axis_xyz_row(ui, "", &mut part.pivot, 0.2, None);
 
-                                ui.add_space(4.0);
-                                transform_dirty |= axis_int_xyz_row(
-                                    ui,
-                                    "Volumen (Vóxeles)",
-                                    &mut part.size,
-                                    1..=MAX_PART_SIZE,
-                                );
-                                ui.label(
-                                    RichText::new(
-                                        "El área crece al colocar cubos fuera del borde.",
-                                    )
-                                    .small()
-                                    .color(TEXT_MUTED),
-                                );
+                                if app.mode == StudioMode::Modeling {
+                                    ui.add_space(4.0);
+                                    transform_dirty |= axis_int_xyz_row(
+                                        ui,
+                                        "Volumen (Vóxeles)",
+                                        &mut part.size,
+                                        1..=MAX_PART_SIZE,
+                                    );
+                                    ui.label(
+                                        RichText::new(
+                                            "El área crece al colocar cubos fuera del borde.",
+                                        )
+                                        .small()
+                                        .color(TEXT_MUTED),
+                                    );
 
-                                ui.add_space(6.0);
-                                ui.label(
-                                    RichText::new("Desplazar Vóxeles").small().color(TEXT_MUTED),
-                                );
-                                ui.horizontal(|ui| {
-                                    for (lbl, delta) in [
-                                        ("-X", [-1, 0, 0]),
-                                        ("+X", [1, 0, 0]),
-                                        ("-Y", [0, -1, 0]),
-                                        ("+Y", [0, 1, 0]),
-                                        ("-Z", [0, 0, -1]),
-                                        ("+Z", [0, 0, 1]),
-                                    ] {
-                                        if ui.small_button(lbl).clicked() {
-                                            part.shift_voxels(delta);
-                                            mesh_dirty_id = Some(part.id);
+                                    ui.add_space(6.0);
+                                    ui.label(
+                                        RichText::new("Desplazar Vóxeles")
+                                            .small()
+                                            .color(TEXT_MUTED),
+                                    );
+                                    ui.horizontal(|ui| {
+                                        for (lbl, delta) in [
+                                            ("-X", [-1, 0, 0]),
+                                            ("+X", [1, 0, 0]),
+                                            ("-Y", [0, -1, 0]),
+                                            ("+Y", [0, 1, 0]),
+                                            ("-Z", [0, 0, -1]),
+                                            ("+Z", [0, 0, 1]),
+                                        ] {
+                                            if ui.small_button(lbl).clicked() {
+                                                part.shift_voxels(delta);
+                                                mesh_dirty_id = Some(part.id);
+                                            }
                                         }
-                                    }
-                                });
+                                    });
+                                }
                             }
                         }
                     }
