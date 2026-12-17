@@ -265,3 +265,47 @@ pub fn tool_edit(service: &mut StudioService, args: &Map<String, Value>) -> Tool
         "project": project_summary(&service.project),
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::infrastructure::repository_fs::FsProjectRepository;
+    use crate::routes::public::PublicRoutes;
+    use serde_json::json;
+
+    fn service() -> StudioService {
+        StudioService::new(PublicRoutes::resolve(), Box::new(FsProjectRepository))
+    }
+
+    fn edit(service: &mut StudioService, operation: &str, color: u8) -> ToolResult {
+        let mut args = Map::new();
+        args.insert("operation".into(), json!(operation));
+        args.insert(
+            "box".into(),
+            json!({"min": [0, 0, 0], "max": [2, 2, 2]}),
+        );
+        args.insert("color".into(), json!(color));
+        tool_edit(service, &args)
+    }
+
+    #[test]
+    fn paint_reports_each_changed_voxel() {
+        let mut service = service();
+        edit(&mut service, "set", 4).unwrap();
+        let painted = edit(&mut service, "paint", 8).unwrap();
+        assert!(painted["summary"].as_str().unwrap().contains("Painted 27"));
+    }
+
+    #[test]
+    fn failed_edit_keeps_redo_history() {
+        let mut service = service();
+        service.push_undo();
+        service.project.parts[0].set([0, 0, 0], 2);
+        assert!(service.undo());
+        assert_eq!(service.redo_stack.len(), 1);
+        let err = edit(&mut service, "paint", 8).unwrap_err();
+        assert!(err.contains("did not change"));
+        assert_eq!(service.redo_stack.len(), 1);
+        assert!(service.undo_stack.is_empty());
+    }
+}

@@ -409,3 +409,25 @@ pub fn expand_mirror(coords: &mut HashSet<VoxelCoord>, size: [i32; 3], mirror: M
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mirror_on_two_axes_produces_four_voxels() {
+        let mut coords = HashSet::new();
+        coords.insert([1, 0, 2]);
+        expand_mirror(
+            &mut coords,
+            [8, 8, 8],
+            MirrorAxes {
+                x: true,
+                y: false,
+                z: true,
+            },
+        );
+        assert_eq!(coords.len(), 4);
+        assert!(coords.contains(&[6, 0, 5]));
+    }
+}

@@ -559,26 +559,34 @@ fn place_vox_node(
     if depth > 32 {
         return;
     }
-    let Some(node) = nodes.get(&node_id) else {
+    let step = match nodes.get(&node_id) {
+        Some(VoxNode::Transform { child, translation }) => {
+            Some(VoxStep::Transform(*child, *translation))
+        }
+        Some(VoxNode::Group { children }) => Some(VoxStep::Group(children.clone())),
+        Some(VoxNode::Shape { models }) => Some(VoxStep::Shape(models.clone())),
+        None => None,
+    };
+    let Some(step) = step else {
         return;
     };
-    match node {
-        VoxNode::Transform { child, translation } => {
+    match step {
+        VoxStep::Transform(child, translation) => {
             let next = [
                 origin[0].saturating_add(translation[0]),
                 origin[1].saturating_add(translation[1]),
                 origin[2].saturating_add(translation[2]),
             ];
-            place_vox_node(*child, next, parts, nodes, placed, copies, depth + 1);
+            place_vox_node(child, next, parts, nodes, placed, copies, depth + 1);
         }
-        VoxNode::Group { children } => {
+        VoxStep::Group(children) => {
             for child in children {
-                place_vox_node(*child, origin, parts, nodes, placed, copies, depth + 1);
+                place_vox_node(child, origin, parts, nodes, placed, copies, depth + 1);
             }
         }
-        VoxNode::Shape { models } => {
+        VoxStep::Shape(models) => {
             for model in models {
-                let Some(index) = usize::try_from(*model).ok() else {
+                let Some(index) = usize::try_from(model).ok() else {
                     continue;
                 };
                 if index >= parts.len() {
@@ -598,6 +606,12 @@ fn place_vox_node(
     }
 }
 
+enum VoxStep {
+    Transform(i32, [i32; 3]),
+    Group(Vec<i32>),
+    Shape(Vec<i32>),
+}
+
 /// MagicaVoxel is Z-up. Imported voxels already swap Y/Z, so the translation does too.
 /// `offset` places the model's corner, while the part pivot sits at the bottom center.
 fn vox_translation_to_offset(vox_translation: [i32; 3], part: &VoxelPart) -> [f32; 3] {
@@ -611,4 +625,109 @@ fn vox_translation_to_offset(vox_translation: [i32; 3], part: &VoxelPart) -> [f3
         studio[1] + part.pivot[1],
         studio[2] + part.pivot[2],
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn chunk(id: &[u8; 4], content: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(id);
+        out.extend_from_slice(&(content.len() as u32).to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(content);
+        out
+    }
+
+    fn dict(pairs: &[(&str, &str)]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&(pairs.len() as i32).to_le_bytes());
+        for (key, value) in pairs {
+            for text in [*key, *value] {
+                out.extend_from_slice(&(text.len() as i32).to_le_bytes());
+                out.extend_from_slice(text.as_bytes());
+            }
+        }
+        out
+    }
+
+    fn i32s(values: &[i32]) -> Vec<u8> {
+        values.iter().flat_map(|value| value.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn import_places_models_from_scene_graph() {
+        let size = chunk(b"SIZE", &i32s(&[1, 1, 1]));
+        let mut xyzi = Vec::new();
+        xyzi.extend_from_slice(&1u32.to_le_bytes());
+        xyzi.extend_from_slice(&[0, 0, 0, 1]);
+        let model = chunk(b"XYZI", &xyzi);
+        let mut children = Vec::new();
+        children.extend(size.clone());
+        children.extend(model.clone());
+        children.extend(size);
+        children.extend(model);
+        let root = {
+            let mut content = i32s(&[0, 1, -1, -1, 1]);
+            content.splice(4..4, dict(&[]));
+            content.extend(dict(&[]));
+            chunk(b"nTRN", &content)
+        };
+        let group = {
+            let mut content = i32s(&[1]);
+            content.extend(dict(&[]));
+            content.extend(i32s(&[2, 2, 4]));
+            chunk(b"nGRP", &content)
+        };
+        let left = {
+            let mut content = i32s(&[2, 3, -1, -1, 1]);
+            content.splice(4..4, dict(&[]));
+            content.extend(dict(&[("_t", "0 0 0")]));
+            chunk(b"nTRN", &content)
+        };
+        let left_shape = {
+            let mut content = i32s(&[3]);
+            content.extend(dict(&[]));
+            content.extend(i32s(&[1, 0]));
+            content.extend(dict(&[]));
+            chunk(b"nSHP", &content)
+        };
+        let right = {
+            let mut content = i32s(&[4, 5, -1, -1, 1]);
+            content.splice(4..4, dict(&[]));
+            content.extend(dict(&[("_t", "5 0 0")]));
+            chunk(b"nTRN", &content)
+        };
+        let right_shape = {
+            let mut content = i32s(&[5]);
+            content.extend(dict(&[]));
+            content.extend(i32s(&[1, 1]));
+            content.extend(dict(&[]));
+            chunk(b"nSHP", &content)
+        };
+        children.extend(root);
+        children.extend(group);
+        children.extend(left);
+        children.extend(left_shape);
+        children.extend(right);
+        children.extend(right_shape);
+
+        let mut file = Vec::new();
+        file.extend_from_slice(b"VOX ");
+        file.extend_from_slice(&150u32.to_le_bytes());
+        file.extend_from_slice(b"MAIN");
+        file.extend_from_slice(&0u32.to_le_bytes());
+        file.extend_from_slice(&(children.len() as u32).to_le_bytes());
+        file.extend(children);
+
+        let path: PathBuf = std::env::temp_dir().join("voxelstudio-scene-test.vox");
+        std::fs::write(&path, file).unwrap();
+        let project = import_vox(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(project.parts.len(), 2);
+        let dx = project.parts[1].offset[0] - project.parts[0].offset[0];
+        assert!((dx - 5.0).abs() < 0.01, "dx = {dx}");
+    }
 }

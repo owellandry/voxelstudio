@@ -222,3 +222,24 @@ mod tests {
         assert_eq!(unknown[0]["id"], 3);
     }
 }
+
+#[cfg(test)]
+mod launch_tests {
+    use super::parse_launch_args;
+
+    #[test]
+    fn accepts_mcp_aliases_and_project_flag() {
+        let spaced = parse_launch_args(["--stdio", "--project", "modelo.vxls"]);
+        assert!(spaced.mcp);
+        assert_eq!(
+            spaced.project.unwrap().to_string_lossy(),
+            "modelo.vxls"
+        );
+        let equals = parse_launch_args(["--mcp", "--project=otro.vxls"]);
+        assert!(equals.mcp);
+        assert_eq!(equals.project.unwrap().to_string_lossy(), "otro.vxls");
+        let gui = parse_launch_args(["--project", "escena.vxls"]);
+        assert!(!gui.mcp);
+        assert!(gui.project.is_some());
+    }
+}
