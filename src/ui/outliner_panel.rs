@@ -61,6 +61,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     ui.add_space(6.0);
                     let mut vis_changed = false;
                     let mut selected_idx = app.studio.project.active_part_idx;
+                    let voxel_size_cm = app.studio.project.voxel_size_cm;
                     let depths: Vec<usize> = app
                         .studio
                         .project
@@ -256,7 +257,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                             if app.mode == StudioMode::Animation {
                                 let mut changed = axis_xyz_row(
                                     ui,
-                                    "Posición Local (Animada)",
+                                    "Posición Local Animada (voxeles)",
                                     &mut anim_off,
                                     0.1,
                                     None,
@@ -287,7 +288,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                             } else {
                                 transform_dirty |= axis_xyz_row(
                                     ui,
-                                    "Posición Local (Offset)",
+                                    "Posición Local (Offset en voxeles)",
                                     &mut part.offset,
                                     0.1,
                                     None,
@@ -321,7 +322,9 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                 ui.add_space(4.0);
                                 ui.horizontal(|ui| {
                                     ui.label(
-                                        RichText::new("Pivote Local").small().color(TEXT_MUTED),
+                                        RichText::new("Pivote Local (voxeles)")
+                                            .small()
+                                            .color(TEXT_MUTED),
                                     );
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
@@ -346,6 +349,16 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                         "Volumen (Vóxeles)",
                                         &mut part.size,
                                         1..=MAX_PART_SIZE,
+                                    );
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Tamaño físico: {:.2} × {:.2} × {:.2} cm",
+                                            part.size[0] as f32 * voxel_size_cm,
+                                            part.size[1] as f32 * voxel_size_cm,
+                                            part.size[2] as f32 * voxel_size_cm,
+                                        ))
+                                        .small()
+                                        .color(TEXT_MUTED),
                                     );
                                     ui.label(
                                         RichText::new(

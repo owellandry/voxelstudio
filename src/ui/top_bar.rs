@@ -1,6 +1,6 @@
+use crate::domain::entities::voxel::VOXEL_SIZES_CM;
 use crate::routes::public::TemplateId;
 use crate::shared::theme::{ACCENT_AMBER, ACCENT_BLUE, BG_ELEVATED, BORDER_SUBTLE, TEXT_MUTED};
-use crate::domain::entities::voxel::VOXEL_SIZES_CM;
 use crate::shared::types::StudioMode;
 use crate::ui::app::VoxelStudioApp;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke};
@@ -188,7 +188,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     ui.separator();
                     if ui.button("Vista 3/4").clicked() {
                         app.camera
-                            .animate_to(app.studio.project.scene_center(), 0.55, 0.28, 44.0);
+                            .frame_project_at(&app.studio.project, 0.55, 0.28);
                         ui.close_menu();
                     }
                     if ui.button("Centrar Cámara (F)").clicked() {
@@ -339,12 +339,25 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         })
                         .response
                         .on_hover_text(
-                            "Tamaño físico de cada voxel. Afecta las medidas del modelo y exportaciones OBJ/PLY.",
+                            "Resolución física. Al cambiarla, la cuadrícula se subdivide o combina conservando el tamaño del modelo.",
                         );
                     if selected_voxel_size != current_voxel_size {
-                        app.studio.push_undo();
-                        app.studio.project.voxel_size_cm = selected_voxel_size;
-                        app.sync_gpu_transforms_and_anim();
+                        match app.studio.project.can_set_voxel_size_cm(selected_voxel_size) {
+                            Ok(()) => {
+                                app.studio.push_undo();
+                                if let Err(error) = app
+                                    .studio
+                                    .project
+                                    .set_voxel_size_cm(selected_voxel_size)
+                                {
+                                    app.studio.status_msg = error;
+                                } else {
+                                    app.sync_gpu_all();
+                                    app.camera.frame_project(&app.studio.project);
+                                }
+                            }
+                            Err(error) => app.studio.status_msg = error,
+                        }
                     }
 
                     egui::Frame::NONE

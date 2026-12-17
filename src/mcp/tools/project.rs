@@ -1,6 +1,6 @@
 use super::helpers::{
-    ok, opt_bool, opt_i64, opt_string, opt_u64, part_summary, project_summary,
-    ToolResult, MAX_READ_VOXELS,
+    MAX_READ_VOXELS, ToolResult, ok, opt_bool, opt_i64, opt_string, opt_u64, part_summary,
+    project_summary,
 };
 use crate::application::studio_service::StudioService;
 use crate::domain::entities::voxel::VOXEL_SIZES_CM;
@@ -8,11 +8,14 @@ use crate::routes::public::TemplateId;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
-pub fn tool_create_project(
-    service: &mut StudioService,
-    args: &Map<String, Value>,
-) -> ToolResult {
+pub fn tool_create_project(service: &mut StudioService, args: &Map<String, Value>) -> ToolResult {
     let template = super::helpers::req_string(args, "template")?;
+    let voxel_size_cm = super::helpers::opt_f32(args, "voxel_size_cm")?;
+    if let Some(size_cm) = voxel_size_cm {
+        if !VOXEL_SIZES_CM.contains(&size_cm) {
+            return Err("'voxel_size_cm' must be 0.25, 0.5 or 1.0".to_string());
+        }
+    }
     let result = match template.to_ascii_lowercase().as_str() {
         "blank" | "empty" => service.load_template(TemplateId::BlankScene),
         "prop" | "object" => service.load_template(TemplateId::SmallProp),
@@ -27,11 +30,8 @@ pub fn tool_create_project(
             service.project.name = name.trim().to_string();
         }
     }
-    if let Some(size_cm) = super::helpers::opt_f32(args, "voxel_size_cm")? {
-        if !VOXEL_SIZES_CM.contains(&size_cm) {
-            return Err("'voxel_size_cm' must be 0.25, 0.5 or 1.0".to_string());
-        }
-        service.project.voxel_size_cm = size_cm;
+    if let Some(size_cm) = voxel_size_cm {
+        service.project.set_voxel_size_cm(size_cm)?;
     }
     let summary = project_summary(&service.project);
     ok(json!({
@@ -40,18 +40,16 @@ pub fn tool_create_project(
     }))
 }
 
-pub fn tool_set_voxel_size(
-    service: &mut StudioService,
-    args: &Map<String, Value>,
-) -> ToolResult {
+pub fn tool_set_voxel_size(service: &mut StudioService, args: &Map<String, Value>) -> ToolResult {
     let size_cm = super::helpers::opt_f32(args, "voxel_size_cm")?
         .ok_or_else(|| "'voxel_size_cm' is required".to_string())?;
     if !VOXEL_SIZES_CM.contains(&size_cm) {
         return Err("'voxel_size_cm' must be 0.25, 0.5 or 1.0".to_string());
     }
     if service.project.voxel_size_cm != size_cm {
+        service.project.can_set_voxel_size_cm(size_cm)?;
         service.push_undo();
-        service.project.voxel_size_cm = size_cm;
+        service.project.set_voxel_size_cm(size_cm)?;
     }
     ok(json!({
         "summary": format!("Voxel size set to {size_cm} cm"),
@@ -60,10 +58,7 @@ pub fn tool_set_voxel_size(
     }))
 }
 
-pub fn tool_get_project(
-    service: &mut StudioService,
-    args: &Map<String, Value>,
-) -> ToolResult {
+pub fn tool_get_project(service: &mut StudioService, args: &Map<String, Value>) -> ToolResult {
     let part_name = opt_string(args, "part")?;
     let part_id = opt_u64(args, "part_id")?;
     let include_voxels = opt_bool(args, "include_voxels")?;

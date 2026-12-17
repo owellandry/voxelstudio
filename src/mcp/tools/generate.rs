@@ -1,6 +1,6 @@
 use super::helpers::{
-    ok, opt_array3, opt_bool, opt_mirror, opt_u8, part_summary, project_summary,
-    opt_f32_array3, req_string, size_for_coords, ToolResult,
+    ToolResult, ok, opt_array3, opt_bool, opt_f32_array3, opt_mirror, opt_u8, part_summary,
+    project_summary, req_string, size_for_coords,
 };
 use crate::application::studio_service::StudioService;
 use crate::domain::entities::voxel::{MAX_PART_SIZE, VoxelPart};
@@ -9,6 +9,8 @@ use crate::domain::services::generators::{
 };
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
+
+const MAX_GENERATED_BOUNDS_CELLS: usize = 2_000_000;
 
 fn build_coords(
     shape: ShapeKind,
@@ -61,7 +63,17 @@ pub fn tool_generate(service: &mut StudioService, args: &Map<String, Value>) -> 
         }
     };
     if size.iter().any(|v| *v <= 0 || *v > MAX_PART_SIZE) {
-        return Err(format!("Shape dimensions must be between 1 and {MAX_PART_SIZE} voxels"));
+        return Err(format!(
+            "Shape dimensions must be between 1 and {MAX_PART_SIZE} voxels"
+        ));
+    }
+    let bounds_cells = size
+        .iter()
+        .try_fold(1usize, |volume, axis| volume.checked_mul(*axis as usize));
+    if bounds_cells.is_none_or(|cells| cells > MAX_GENERATED_BOUNDS_CELLS) {
+        return Err(format!(
+            "Shape bounds exceed the generation limit of {MAX_GENERATED_BOUNDS_CELLS} cells; split the object into smaller parts"
+        ));
     }
     let color = opt_u8(args, "color")?
         .filter(|v| *v > 0)

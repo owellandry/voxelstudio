@@ -84,8 +84,12 @@ pub fn export_obj_mtl(obj_path: &Path, project: &VoxelProject) -> Result<(), Str
     let file = File::create(obj_path).map_err(|e| format!("Error creando .obj: {e}"))?;
     let mut w = BufWriter::new(file);
     writeln!(w, "# Exported from VoxelStudio").map_err(|e| e.to_string())?;
-    writeln!(w, "# Units: meters (1 voxel = {} cm)", project.voxel_size_cm)
-        .map_err(|e| e.to_string())?;
+    writeln!(
+        w,
+        "# Units: meters (1 voxel = {} cm)",
+        project.voxel_size_cm
+    )
+    .map_err(|e| e.to_string())?;
     writeln!(w, "mtllib {mtl_filename}").map_err(|e| e.to_string())?;
     let world_scale = project.voxel_size_cm / 100.0;
 
@@ -109,7 +113,7 @@ pub fn export_obj_mtl(obj_path: &Path, project: &VoxelProject) -> Result<(), Str
             .collect();
         writeln!(w, "o {safe_name}").map_err(|e| e.to_string())?;
 
-        let mat = project.part_world_matrix(part.id, None);
+        let mat = project.part_world_matrix_cm(part.id, None);
         let n_mat = Mat3::from_mat4(mat).inverse().transpose();
         let mesh = build_part_mesh(part, &project.palette);
 
@@ -165,7 +169,7 @@ pub fn export_ply(ply_path: &Path, project: &VoxelProject) -> Result<(), String>
         if !part.visible || part.voxels.is_empty() {
             continue;
         }
-        let mat = project.part_world_matrix(part.id, None);
+        let mat = project.part_world_matrix_cm(part.id, None);
         let n_mat = Mat3::from_mat4(mat).inverse().transpose();
         let mesh = build_part_mesh(part, &project.palette);
         let base = all_verts.len() as u32;
@@ -191,8 +195,12 @@ pub fn export_ply(ply_path: &Path, project: &VoxelProject) -> Result<(), String>
     writeln!(w, "ply").map_err(|e| e.to_string())?;
     writeln!(w, "format ascii 1.0").map_err(|e| e.to_string())?;
     writeln!(w, "comment Exported from VoxelStudio").map_err(|e| e.to_string())?;
-    writeln!(w, "comment units: meters; 1 voxel = {} cm", project.voxel_size_cm)
-        .map_err(|e| e.to_string())?;
+    writeln!(
+        w,
+        "comment units: meters; 1 voxel = {} cm",
+        project.voxel_size_cm
+    )
+    .map_err(|e| e.to_string())?;
     writeln!(w, "element vertex {}", all_verts.len()).map_err(|e| e.to_string())?;
     writeln!(w, "property float x").map_err(|e| e.to_string())?;
     writeln!(w, "property float y").map_err(|e| e.to_string())?;

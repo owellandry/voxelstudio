@@ -22,7 +22,9 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
             let resp = ui.allocate_rect(avail, egui::Sense::click_and_drag());
 
             let aspect = avail.width().max(1.0) / avail.height().max(1.0);
-            let proj = Mat4::perspective_rh(45.0f32.to_radians(), aspect, 0.2, 500.0);
+            let near = (app.camera.distance * 0.001).max(0.01);
+            let far = (app.camera.distance * 100.0).max(500.0);
+            let proj = Mat4::perspective_rh(45.0f32.to_radians(), aspect, near, far);
             let view = app.camera.view_matrix();
             let view_proj = proj * view;
             let inv_vp = view_proj.inverse();
@@ -98,7 +100,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                 ray_dir,
                             );
                         } else if let Some(active) = app.studio.project.active_part() {
-                            let mat = app.studio.project.part_world_matrix(active.id, pose_ref);
+                            let mat = app.studio.project.part_world_matrix_cm(active.id, pose_ref);
                             app.hover_hit = raycast_part(
                                 app.studio.project.active_part_idx,
                                 active,
@@ -210,7 +212,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     pose_frame.and_then(|f| app.studio.project.active_animation().map(|c| (c, f)));
                 app.hover_hit.and_then(|hit| {
                     let part = app.studio.project.parts.get(hit.part_idx)?;
-                    let mat = app.studio.project.part_world_matrix(part.id, pose_ref);
+                    let mat = app.studio.project.part_world_matrix_cm(part.id, pose_ref);
                     let (target, col) = match effective_tool {
                         ToolKind::Add | ToolKind::BoxAdd => {
                             (hit.place_voxel, [0.30, 0.92, 0.55, 0.95])
@@ -251,7 +253,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         [0.98, 0.38, 0.38, 0.95]
                     };
                     Some((
-                        app.studio.project.part_world_matrix(part.id, pose_ref),
+                        app.studio.project.part_world_matrix_cm(part.id, pose_ref),
                         start,
                         end,
                         col,

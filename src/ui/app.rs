@@ -79,7 +79,7 @@ impl OrbitCamera {
     pub fn zoom(&mut self, scroll_delta: f32) {
         self.goal = None;
         let factor = (1.0 - scroll_delta * 0.0012).clamp(0.75, 1.35);
-        self.distance = (self.distance * factor).clamp(5.0, 180.0);
+        self.distance = (self.distance * factor).clamp(0.5, 100_000.0);
     }
 
     pub fn animate_to(&mut self, target: Vec3, yaw: f32, pitch: f32, distance: f32) {
@@ -92,7 +92,19 @@ impl OrbitCamera {
     }
 
     pub fn frame_project(&mut self, project: &VoxelProject) {
-        self.animate_to(project.scene_center(), self.yaw, self.pitch, 44.0);
+        self.frame_project_at(project, self.yaw, self.pitch);
+    }
+
+    pub fn frame_project_at(&mut self, project: &VoxelProject, yaw: f32, pitch: f32) {
+        let distance = project
+            .scene_bounds_cm()
+            .map(|(min, max)| {
+                let extent = max - min;
+                extent.x.max(extent.y).max(extent.z) * 1.4
+            })
+            .unwrap_or(44.0)
+            .max(5.0);
+        self.animate_to(project.scene_center(), yaw, pitch, distance);
     }
 
     pub fn tick(&mut self, ctx: &egui::Context) {
@@ -251,8 +263,7 @@ impl VoxelStudioApp {
             Ok(()) => {
                 self.anim.stop();
                 self.hover_hit = None;
-                self.camera.target = self.studio.project.scene_center();
-                self.camera.distance = 44.0;
+                self.camera.frame_project(&self.studio.project);
                 self.sync_gpu_all();
             }
             Err(e) => self.studio.status_msg = e,
@@ -270,8 +281,7 @@ impl VoxelStudioApp {
                 Ok(()) => {
                     self.anim.stop();
                     self.hover_hit = None;
-                    self.camera.target = self.studio.project.scene_center();
-                    self.camera.distance = 44.0;
+                    self.camera.frame_project(&self.studio.project);
                     self.sync_gpu_all();
                 }
                 Err(e) => self.studio.status_msg = e,

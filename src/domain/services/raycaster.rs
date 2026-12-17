@@ -251,7 +251,7 @@ pub fn raycast_project_any_part(
 ) -> Option<RaycastHit> {
     let mut best: Option<RaycastHit> = None;
     for (idx, part) in project.parts.iter().enumerate() {
-        let model = project.part_world_matrix(part.id, pose);
+        let model = project.part_world_matrix_cm(part.id, pose);
         if let Some(hit) = raycast_part(idx, part, model, world_origin, world_dir, false) {
             if best.map_or(true, |b| hit.distance < b.distance) {
                 best = Some(hit);

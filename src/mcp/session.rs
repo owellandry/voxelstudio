@@ -8,7 +8,7 @@ use crate::application::studio_service::StudioService;
 use crate::domain::entities::voxel::{VoxelPart, VoxelProject};
 use crate::infrastructure::repository_fs::FsProjectRepository;
 use crate::routes::public::PublicRoutes;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::path::Path;
 
 pub struct McpSession {
@@ -42,6 +42,7 @@ impl McpSession {
         let parts: Vec<Value> = project.parts.iter().map(|p| self.part_info(p)).collect();
         json!({
             "name": project.name,
+            "voxel_size_cm": project.voxel_size_cm,
             "total_voxels": project.total_voxels(),
             "active_part_idx": project.active_part_idx,
             "active_part": project.active_part().map(|p| self.part_info(p)),
@@ -67,12 +68,18 @@ impl McpSession {
             "locked": part.locked,
             "offset": part.offset,
             "pivot": part.pivot,
-            "rotation_deg": part.rotation_deg
+            "rotation_deg": part.rotation_deg,
+            "size_cm": part.size.map(|axis| axis as f32 * self.project().voxel_size_cm),
+            "offset_cm": part.offset.map(|axis| axis * self.project().voxel_size_cm),
+            "pivot_cm": part.pivot.map(|axis| axis * self.project().voxel_size_cm)
         })
     }
 
     pub fn rgba_hex(rgba: [u8; 4]) -> String {
-        format!("#{:02x}{:02x}{:02x}{:02x}", rgba[0], rgba[1], rgba[2], rgba[3])
+        format!(
+            "#{:02x}{:02x}{:02x}{:02x}",
+            rgba[0], rgba[1], rgba[2], rgba[3]
+        )
     }
 
     /// Acepta un índice de paleta (número, `0` = borrar) o un color hex
@@ -103,7 +110,9 @@ impl McpSession {
 
         let hex = raw.strip_prefix('#').unwrap_or(raw);
         if hex.len() != 6 && hex.len() != 8 {
-            return Err(format!("Color hex inválido: '{raw}' (usa #rrggbb o #rrggbbaa)"));
+            return Err(format!(
+                "Color hex inválido: '{raw}' (usa #rrggbb o #rrggbbaa)"
+            ));
         }
         let r = u8::from_str_radix(&hex[0..2], 16).map_err(|_| "Color hex inválido".to_string())?;
         let g = u8::from_str_radix(&hex[2..4], 16).map_err(|_| "Color hex inválido".to_string())?;

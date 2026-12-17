@@ -381,7 +381,7 @@ impl GlVoxelRenderer {
                     continue;
                 }
 
-                let model = project.part_world_matrix(part.id, pose);
+                let model = project.part_world_matrix_cm(part.id, pose);
                 let mvp = view_proj * model;
                 let nmat = Mat3::from_mat4(model).inverse().transpose();
                 let dim = if overlay.focus_active_part && idx != project.active_part_idx {
@@ -403,7 +403,12 @@ impl GlVoxelRenderer {
             let mut lines: Vec<LineVertex> = Vec::with_capacity(4096);
 
             if overlay.show_grid {
-                let extent = 28i32;
+                let extent = project
+                    .scene_bounds_cm()
+                    .map(|(min, max)| ((max.x - min.x).max(max.z - min.z) * 0.75).round() as i32)
+                    .unwrap_or(28)
+                    .max(28)
+                    .min(1000);
                 let segs = 7i32;
                 let step = (extent * 2) as f32 / segs as f32;
                 for i in -extent..=extent {
@@ -447,7 +452,12 @@ impl GlVoxelRenderer {
             }
 
             if overlay.show_axes {
-                let len = 28.0;
+                let len = project
+                    .scene_bounds_cm()
+                    .map(|(min, max)| (max.x - min.x).max(max.y - min.y).max(max.z - min.z) * 0.75)
+                    .unwrap_or(28.0)
+                    .max(28.0)
+                    .min(1000.0);
                 lines.push(LineVertex {
                     position: [-len, 0.015, 0.0],
                     color: [0.85, 0.28, 0.30, 0.0],
@@ -469,7 +479,7 @@ impl GlVoxelRenderer {
                     color: [0.30, 0.86, 0.44, 0.90],
                 });
                 lines.push(LineVertex {
-                    position: [0.0, 26.0, 0.0],
+                    position: [0.0, len * 0.93, 0.0],
                     color: [0.30, 0.86, 0.44, 0.0],
                 });
                 lines.push(LineVertex {
@@ -492,7 +502,7 @@ impl GlVoxelRenderer {
 
             if overlay.show_part_bounds {
                 if let Some(part) = project.active_part() {
-                    let mat = project.part_world_matrix(part.id, pose);
+                    let mat = project.part_world_matrix_cm(part.id, pose);
                     let min = Vec3::ZERO;
                     let max = Vec3::new(
                         part.size[0] as f32,
@@ -501,7 +511,7 @@ impl GlVoxelRenderer {
                     );
                     push_transformed_box(&mut lines, mat, min, max, [0.96, 0.65, 0.18, 0.65]);
 
-                    let frame_mat = project.part_frame_matrix(part.id, pose);
+                    let frame_mat = project.part_frame_matrix_cm(part.id, pose);
                     let p = frame_mat.transform_point3(Vec3::ZERO);
                     let ax = frame_mat.transform_vector3(Vec3::X).normalize_or_zero() * 2.0;
                     let ay = frame_mat.transform_vector3(Vec3::Y).normalize_or_zero() * 2.0;

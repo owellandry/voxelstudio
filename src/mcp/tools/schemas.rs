@@ -57,7 +57,7 @@ pub fn tool_generate_schema() -> Value {
                     "items": {"type": "number", "exclusiveMinimum": 0},
                     "minItems": 3,
                     "maxItems": 3,
-                    "description": "Physical extents in centimeters, in the same axis order as size. Converted to voxel counts using voxel_size_cm; each dimension rounds to the nearest voxel. Use this to keep object dimensions consistent when changing resolution."
+                    "description": "Physical extents in centimeters, in the same axis order as size. Converted to voxel counts using voxel_size_cm; each dimension rounds to the nearest voxel. Use this to keep object dimensions consistent when changing resolution. The bounding volume is limited to 2000000 cells per generated shape."
                 },
                 "center": {
                     "type": "array",
@@ -112,7 +112,7 @@ pub fn tool_generate_schema() -> Value {
 pub fn tool_set_voxel_size_schema() -> Value {
     json!({
         "name": "voxel_set_voxel_size",
-        "description": "Set the physical size of one voxel for this project. Existing voxel coordinates stay unchanged, so their physical dimensions change with this setting. Use size_cm in voxel_generate to create objects at a target physical size and resolution.",
+        "description": "Change the project's voxel resolution while preserving physical dimensions. Finer settings subdivide voxels; coarser settings merge them using the majority color. Use size_cm in voxel_generate to create geometry at a target physical size.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -202,7 +202,7 @@ pub fn tool_add_part_schema() -> Value {
             "properties": {
                 "name": {"type": "string", "description": "Part name. Suffixed automatically when it already exists."},
                 "size": {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 3, "maxItems": 3, "description": "Voxel size. Default [32,32,32]."},
-                "offset": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Local offset in world units. Default [0,0,0]."},
+                "offset": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Local offset measured in voxels. Default [0,0,0]."},
                 "parent_id": {"type": "integer", "description": "Optional parent part id."}
             },
             "required": ["name"],
@@ -231,15 +231,15 @@ pub fn tool_set_parent_schema() -> Value {
 pub fn tool_transform_part_schema() -> Value {
     json!({
         "name": "voxel_transform_part",
-        "description": "Set a part's local offset, rotation (degrees, XYZ), or pivot.",
+        "description": "Set a part's local offset and pivot in voxel units, or its rotation (degrees, XYZ).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "part": {"type": "string", "description": "Part name."},
                 "part_id": {"type": "integer", "description": "Part id."},
-                "offset": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                "offset": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Local offset in voxels."},
                 "rotation_deg": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Euler angles in degrees."},
-                "pivot": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+                "pivot": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Local pivot in voxels."}
             },
             "required": [],
             "additionalProperties": false
@@ -250,7 +250,7 @@ pub fn tool_transform_part_schema() -> Value {
 pub fn tool_duplicate_part_schema() -> Value {
     json!({
         "name": "voxel_duplicate_part",
-        "description": "Duplicate a part. The copy is offset 2 units on X and becomes active.",
+        "description": "Duplicate a part. The copy is offset 2 voxels on X and becomes active.",
         "inputSchema": {
             "type": "object",
             "properties": {

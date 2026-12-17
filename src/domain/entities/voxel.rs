@@ -243,6 +243,142 @@ pub struct VoxelProject {
 }
 
 impl VoxelProject {
+    fn voxel_size_resample_plan(
+        &self,
+        size_cm: f32,
+    ) -> Result<(f32, i32, bool, Vec<[i32; 3]>), String> {
+        if !VOXEL_SIZES_CM.contains(&size_cm) {
+            return Err("Voxel size must be 0.25, 0.5 or 1.0 cm".to_string());
+        }
+        if !VOXEL_SIZES_CM.contains(&self.voxel_size_cm) {
+            return Err("Current project has an unsupported voxel size".to_string());
+        }
+
+        let ratio = self.voxel_size_cm / size_cm;
+        if ratio == 1.0 {
+            return Ok((ratio, 1, true, self.parts.iter().map(|p| p.size).collect()));
+        }
+
+        let subdivide = ratio > 1.0;
+        let factor = (if subdivide { ratio } else { 1.0 / ratio }).round() as i32;
+        if factor <= 1 {
+            return Err("Could not calculate voxel resolution change".to_string());
+        }
+
+        let mut part_sizes = Vec::with_capacity(self.parts.len());
+        for part in &self.parts {
+            let mut size = [0; 3];
+            for axis in 0..3 {
+                size[axis] = if subdivide {
+                    part.size[axis]
+                        .checked_mul(factor)
+                        .ok_or_else(|| "Resampled part exceeds the supported size".to_string())?
+                } else {
+                    part.size[axis]
+                        .checked_add(factor - 1)
+                        .ok_or_else(|| "Resampled part exceeds the supported size".to_string())?
+                        / factor
+                };
+                if size[axis] < 1 || size[axis] > MAX_PART_SIZE {
+                    return Err(format!(
+                        "Resampled part exceeds the supported dimension of {MAX_PART_SIZE} voxels"
+                    ));
+                }
+            }
+            part_sizes.push(size);
+        }
+
+        if subdivide {
+            let multiplier = (factor as usize).pow(3);
+            let projected_voxels = self
+                .total_voxels()
+                .checked_mul(multiplier)
+                .ok_or_else(|| "Resampling would create too many voxels".to_string())?;
+            if projected_voxels > 2_000_000 {
+                return Err(format!(
+                    "Resampling would create {projected_voxels} voxels; the limit is 2000000"
+                ));
+            }
+        }
+
+        Ok((ratio, factor, subdivide, part_sizes))
+    }
+
+    pub fn can_set_voxel_size_cm(&self, size_cm: f32) -> Result<(), String> {
+        self.voxel_size_resample_plan(size_cm).map(|_| ())
+    }
+
+    /// Changes voxel resolution while preserving the model's physical size.
+    /// Finer settings subdivide voxels; coarser settings merge them by majority color.
+    pub fn set_voxel_size_cm(&mut self, size_cm: f32) -> Result<bool, String> {
+        let (ratio, factor, subdivide, part_sizes) = self.voxel_size_resample_plan(size_cm)?;
+        if ratio == 1.0 {
+            return Ok(false);
+        }
+
+        for (part, new_size) in self.parts.iter_mut().zip(part_sizes) {
+            if subdivide {
+                let mut voxels =
+                    HashMap::with_capacity(part.voxels.len() * (factor as usize).pow(3));
+                for (&[x, y, z], &color) in &part.voxels {
+                    for dx in 0..factor {
+                        for dy in 0..factor {
+                            for dz in 0..factor {
+                                voxels.insert(
+                                    [x * factor + dx, y * factor + dy, z * factor + dz],
+                                    color,
+                                );
+                            }
+                        }
+                    }
+                }
+                part.voxels = voxels;
+            } else {
+                let mut color_counts: HashMap<VoxelCoord, HashMap<u8, usize>> = HashMap::new();
+                for (&[x, y, z], &color) in &part.voxels {
+                    let target = [x / factor, y / factor, z / factor];
+                    *color_counts
+                        .entry(target)
+                        .or_default()
+                        .entry(color)
+                        .or_default() += 1;
+                }
+                part.voxels = color_counts
+                    .into_iter()
+                    .filter_map(|(pos, counts)| {
+                        counts
+                            .into_iter()
+                            .max_by(|(color_a, count_a), (color_b, count_b)| {
+                                count_a.cmp(count_b).then_with(|| color_b.cmp(color_a))
+                            })
+                            .map(|(color, _)| (pos, color))
+                    })
+                    .collect();
+            }
+
+            part.size = new_size;
+            for value in &mut part.offset {
+                *value *= ratio;
+            }
+            for value in &mut part.pivot {
+                *value *= ratio;
+            }
+        }
+
+        for clip in &mut self.animations {
+            for track in &mut clip.tracks {
+                for keyframe in &mut track.keyframes {
+                    for value in &mut keyframe.offset {
+                        *value *= ratio;
+                    }
+                }
+            }
+        }
+
+        self.voxel_size_cm = size_cm;
+        Ok(true)
+    }
+
     pub fn default_palette() -> Vec<[u8; 4]> {
         let mut pal = vec![[0, 0, 0, 0]; 256];
         let swatches: [[u8; 4]; 64] = [
@@ -422,6 +558,25 @@ impl VoxelProject {
             * Mat4::from_translation(-Vec3::from(part.pivot))
     }
 
+    /// Part transform in physical centimeters. Local voxel coordinates remain integers.
+    pub fn part_world_matrix_cm(
+        &self,
+        part_id: u64,
+        pose_override: Option<(&AnimationClip, f32)>,
+    ) -> Mat4 {
+        Mat4::from_scale(Vec3::splat(self.voxel_size_cm))
+            * self.part_world_matrix(part_id, pose_override)
+    }
+
+    pub fn part_frame_matrix_cm(
+        &self,
+        part_id: u64,
+        pose_override: Option<(&AnimationClip, f32)>,
+    ) -> Mat4 {
+        Mat4::from_scale(Vec3::splat(self.voxel_size_cm))
+            * self.part_frame_matrix(part_id, pose_override)
+    }
+
     pub fn part_world_center(
         &self,
         part_id: u64,
@@ -435,7 +590,7 @@ impl VoxelProject {
             part.size[1] as f32 * 0.5,
             part.size[2] as f32 * 0.5,
         );
-        self.part_world_matrix(part_id, pose_override)
+        self.part_world_matrix_cm(part_id, pose_override)
             .transform_point3(local_center)
     }
 
@@ -547,7 +702,7 @@ impl VoxelProject {
         self.parts.iter().map(|p| p.voxels.len()).sum()
     }
 
-    pub fn scene_center(&self) -> Vec3 {
+    pub fn scene_bounds_cm(&self) -> Option<(Vec3, Vec3)> {
         let mut min = Vec3::splat(f32::MAX);
         let mut max = Vec3::splat(f32::MIN);
         let mut any = false;
@@ -555,26 +710,25 @@ impl VoxelProject {
             if !part.visible {
                 continue;
             }
-            let mat = self.part_world_matrix(part.id, None);
-            for &c in &[
-                Vec3::ZERO,
-                Vec3::new(
-                    part.size[0] as f32,
-                    part.size[1] as f32,
-                    part.size[2] as f32,
-                ),
-            ] {
-                let w = mat.transform_point3(c);
-                min = min.min(w);
-                max = max.max(w);
-                any = true;
+            let mat = self.part_world_matrix_cm(part.id, None);
+            for x in [0.0, part.size[0] as f32] {
+                for y in [0.0, part.size[1] as f32] {
+                    for z in [0.0, part.size[2] as f32] {
+                        let w = mat.transform_point3(Vec3::new(x, y, z));
+                        min = min.min(w);
+                        max = max.max(w);
+                        any = true;
+                    }
+                }
             }
         }
-        if any {
-            (min + max) * 0.5
-        } else {
-            Vec3::new(0.0, 8.0, 0.0)
-        }
+        if any { Some((min, max)) } else { None }
+    }
+
+    pub fn scene_center(&self) -> Vec3 {
+        self.scene_bounds_cm()
+            .map(|(min, max)| (min + max) * 0.5)
+            .unwrap_or(Vec3::new(0.0, 8.0, 0.0))
     }
 
     pub fn new_blank_scene() -> Self {

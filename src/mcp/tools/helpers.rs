@@ -339,6 +339,14 @@ pub fn project_summary(project: &VoxelProject) -> Value {
                     "size_cm".to_string(),
                     json!(part.size.map(|axis| axis as f32 * project.voxel_size_cm)),
                 );
+                obj.insert(
+                    "offset_cm".to_string(),
+                    json!(part.offset.map(|axis| axis * project.voxel_size_cm)),
+                );
+                obj.insert(
+                    "pivot_cm".to_string(),
+                    json!(part.pivot.map(|axis| axis * project.voxel_size_cm)),
+                );
             }
             summary
         })
