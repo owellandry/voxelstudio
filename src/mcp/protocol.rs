@@ -1,213 +1,93 @@
-use crate::application::studio_service::StudioService;
-use crate::mcp::tools;
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
-use std::io::{self, BufRead, Write};
+//! Utilidades JSON-RPC 2.0 para el transporte stdio de MCP.
+//!
+//! Cada mensaje ocupa una única línea: `\n` delimita los mensajes y el proceso
+//! escribe la respuesta y hace `flush()` inmediatamente para no bloquear al cliente.
 
-const PROTOCOL_VERSION: &str = "2024-11-05";
-const SERVER_NAME: &str = "voxelstudio-mcp";
+use serde_json::{json, Value};
 
-#[derive(Deserialize)]
-struct Request {
-    #[allow(dead_code)]
-    jsonrpc: Option<String>,
-    id: Option<Value>,
-    method: String,
-    params: Option<Value>,
+pub const SERVER_NAME: &str = "voxelstudio-mcp";
+const FALLBACK_VERSION: &str = "2025-06-18";
+
+pub fn protocol_version(params: &Value) -> String {
+    params
+        .get("protocolVersion")
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty())
+        .unwrap_or(FALLBACK_VERSION)
+        .to_string()
 }
 
-#[derive(Serialize)]
-struct ErrorObject {
-    code: i64,
-    message: String,
+pub fn initialize_result(params: &Value) -> Value {
+    json!({
+        "protocolVersion": protocol_version(params),
+        "capabilities": {
+            "tools": { "listChanged": false }
+        },
+        "serverInfo": {
+            "name": SERVER_NAME,
+            "version": env!("CARGO_PKG_VERSION")
+        },
+        "instructions": "VoxelStudio MCP: crea/abre una escena, genera geometría con fill_box, fill_sphere, fill_cylinder, draw_line o fill_pyramid, y guarda con save_project o export_model. Coordenadas [x,y,z] enteras; color es un índice de paleta 1-255, 0 para borrar, o una cadena hex como '#ff8800'. set_symmetry aplica espejo a las operaciones siguientes."
+    })
 }
 
-#[derive(Serialize)]
-struct Response {
-    jsonrpc: &'static str,
-    id: Value,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    result: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<ErrorObject>,
+pub fn response(id: &Value, result: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }
 
-struct RpcError {
-    code: i64,
-    message: String,
+pub fn error(id: &Value, code: i64, message: impl Into<String>) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": { "code": code, "message": message.into() }
+    })
 }
 
-impl RpcError {
-    fn invalid_params(message: impl Into<String>) -> Self {
-        Self {
-            code: -32602,
-            message: message.into(),
-        }
+/// Envuelve el resultado de una herramienta en el formato `tools/call` de MCP.
+pub fn tool_result(structured: Value, is_error: bool) -> Value {
+    let text = serde_json::to_string_pretty(&structured)
+        .unwrap_or_else(|_| "No se pudo serializar el resultado".to_string());
+    let mut result = json!({
+        "content": [{ "type": "text", "text": text }],
+        "isError": is_error
+    });
+    if structured.is_object() && !is_error {
+        result
+            .as_object_mut()
+            .expect("object")
+            .insert("structuredContent".to_string(), structured);
     }
-
-    fn method_not_found() -> Self {
-        Self {
-            code: -32601,
-            message: "Method not found".to_string(),
-        }
-    }
+    result
 }
 
-pub struct McpServer {
-    service: StudioService,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-impl McpServer {
-    pub fn new(service: StudioService) -> Self {
-        Self { service }
+    #[test]
+    fn initialize_echoes_client_version() {
+        let r = initialize_result(&json!({ "protocolVersion": "2025-06-18" }));
+        assert_eq!(r["protocolVersion"], "2025-06-18");
+        assert_eq!(r["serverInfo"]["name"], SERVER_NAME);
+        assert_eq!(r["capabilities"]["tools"]["listChanged"], false);
     }
 
-    pub fn run_stdio(&mut self) -> Result<(), String> {
-        let stdin = io::stdin();
-        let mut stdout = io::stdout();
+    #[test]
+    fn tool_result_includes_text_and_structured_content() {
+        let r = tool_result(json!({"ok": true}), false);
+        assert_eq!(r["content"][0]["type"], "text");
+        assert_eq!(r["isError"], false);
+        assert_eq!(r["structuredContent"]["ok"], true);
 
-        for line in stdin.lock().lines() {
-            let line = line.map_err(|e| format!("Failed to read stdin: {e}"))?;
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-
-            let request: Request = match serde_json::from_str(line) {
-                Ok(request) => request,
-                Err(err) => {
-                    let response = Response {
-                        jsonrpc: "2.0",
-                        id: Value::Null,
-                        result: None,
-                        error: Some(ErrorObject {
-                            code: -32700,
-                            message: format!("Parse error: {err}"),
-                        }),
-                    };
-                    write_response(&mut stdout, &response)?;
-                    continue;
-                }
-            };
-
-            if request.id.is_none() {
-                self.handle_notification(&request.method);
-                continue;
-            }
-
-            let response = self.handle_request(&request);
-            write_response(&mut stdout, &response)?;
-        }
-
-        Ok(())
+        let e = tool_result(json!({"error": "bad"}), true);
+        assert_eq!(e["isError"], true);
+        assert!(e.get("structuredContent").is_none());
     }
 
-    fn handle_notification(&mut self, method: &str) {
-        // MCP notifications do not receive responses. Unknown notifications are
-        // ignored so clients can send version-specific lifecycle messages.
-        let _ = method;
+    #[test]
+    fn errors_keep_the_request_id() {
+        let e = error(&json!(7), -32601, "Method not found");
+        assert_eq!(e["id"], 7);
+        assert_eq!(e["error"]["code"], -32601);
     }
-
-    fn handle_request(&mut self, request: &Request) -> Response {
-        let id = request.id.clone().unwrap_or(Value::Null);
-        match self.dispatch(&request.method, request.params.as_ref()) {
-            Ok(result) => Response {
-                jsonrpc: "2.0",
-                id,
-                result: Some(result),
-                error: None,
-            },
-            Err(err) => Response {
-                jsonrpc: "2.0",
-                id,
-                result: None,
-                error: Some(ErrorObject {
-                    code: err.code,
-                    message: err.message,
-                }),
-            },
-        }
-    }
-
-    fn dispatch(&mut self, method: &str, params: Option<&Value>) -> Result<Value, RpcError> {
-        match method {
-            "initialize" => self.initialize(
-                params.ok_or_else(|| RpcError::invalid_params("Missing params object"))?,
-            ),
-            "tools/list" => Ok(json!({ "tools": tools::all_tools() })),
-            "tools/call" => self.tools_call(
-                params.ok_or_else(|| RpcError::invalid_params("Missing params object"))?,
-            ),
-            "ping" => Ok(json!({})),
-            _ => Err(RpcError::method_not_found()),
-        }
-    }
-
-    fn initialize(&self, params: &Value) -> Result<Value, RpcError> {
-        let params = params
-            .as_object()
-            .ok_or_else(|| RpcError::invalid_params("initialize params must be an object"))?;
-        let requested = params
-            .get("protocolVersion")
-            .and_then(Value::as_str)
-            .unwrap_or(PROTOCOL_VERSION);
-        let version = if requested == PROTOCOL_VERSION {
-            requested
-        } else {
-            PROTOCOL_VERSION
-        };
-
-        Ok(json!({
-            "protocolVersion": version,
-            "capabilities": {
-                "tools": {}
-            },
-            "serverInfo": {
-                "name": SERVER_NAME,
-                "version": env!("CARGO_PKG_VERSION"),
-            },
-            "instructions": "Use the voxel_* tools to create, generate, edit, inspect and export voxel projects. The server keeps one project in memory; use voxel_export to persist it.",
-        }))
-    }
-
-    fn tools_call(&mut self, params: &Value) -> Result<Value, RpcError> {
-        let params = params
-            .as_object()
-            .ok_or_else(|| RpcError::invalid_params("tools/call params must be an object"))?;
-        let name = params
-            .get("name")
-            .and_then(Value::as_str)
-            .ok_or_else(|| RpcError::invalid_params("'name' is required"))?;
-
-        let args_value = params.get("arguments").unwrap_or(&Value::Null);
-        let args: Map<String, Value> = if args_value.is_null() {
-            Map::new()
-        } else {
-            args_value
-                .as_object()
-                .cloned()
-                .ok_or_else(|| RpcError::invalid_params("'arguments' must be an object"))?
-        };
-
-        match tools::call_tool(&mut self.service, name, &args) {
-            Ok((structured, text)) => Ok(json!({
-                "content": [{"type": "text", "text": text}],
-                "structuredContent": structured,
-                "isError": false,
-            })),
-            Err(message) => Ok(json!({
-                "content": [{"type": "text", "text": message}],
-                "isError": true,
-            })),
-        }
-    }
-}
-
-fn write_response<W: Write>(writer: &mut W, response: &Response) -> Result<(), String> {
-    let message = serde_json::to_string(response)
-        .map_err(|e| format!("Failed to serialize response: {e}"))?;
-    writeln!(writer, "{message}").map_err(|e| format!("Failed to write stdout: {e}"))?;
-    writer
-        .flush()
-        .map_err(|e| format!("Failed to flush stdout: {e}"))
 }
