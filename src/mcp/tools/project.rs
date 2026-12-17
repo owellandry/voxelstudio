@@ -10,11 +10,9 @@ use std::path::Path;
 
 pub fn tool_create_project(service: &mut StudioService, args: &Map<String, Value>) -> ToolResult {
     let template = super::helpers::req_string(args, "template")?;
-    let voxel_size_cm = super::helpers::opt_f32(args, "voxel_size_cm")?;
-    if let Some(size_cm) = voxel_size_cm {
-        if !VOXEL_SIZES_CM.contains(&size_cm) {
-            return Err("'voxel_size_cm' must be 0.25, 0.5 or 1.0".to_string());
-        }
+    let voxel_size_cm = super::helpers::opt_f32(args, "voxel_size_cm")?.unwrap_or(0.25);
+    if !VOXEL_SIZES_CM.contains(&voxel_size_cm) {
+        return Err("'voxel_size_cm' must be 0.25, 0.5 or 1.0".to_string());
     }
     let result = match template.to_ascii_lowercase().as_str() {
         "blank" | "empty" => service.load_template(TemplateId::BlankScene),
@@ -30,9 +28,7 @@ pub fn tool_create_project(service: &mut StudioService, args: &Map<String, Value
             service.project.name = name.trim().to_string();
         }
     }
-    if let Some(size_cm) = voxel_size_cm {
-        service.project.set_voxel_size_cm(size_cm)?;
-    }
+    service.project.set_voxel_size_cm(voxel_size_cm)?;
     let summary = project_summary(&service.project);
     ok(json!({
         "summary": format!("Project created: {}", summary["name"]),

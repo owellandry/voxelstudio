@@ -90,9 +90,10 @@ Para usar el proyecto desde la raíz sin compilar release, `command` puede ser `
 
 | Herramienta | Para qué sirve |
 |---|---|
-| `voxel_create_project` | Crea un proyecto con plantilla `blank`, `prop` o `humanoid`; acepta `voxel_size_cm` (`0.25`, `0.5` o `1.0`). |
+| `voxel_create_project` | Crea un proyecto con plantilla `blank`, `prop` o `humanoid`; por defecto usa `0.25 cm/voxel` para mejorar el detalle MCP, configurable a `0.5` o `1.0`. |
 | `voxel_set_voxel_size` | Cambia la resolución y subdivide o combina el modelo conservando sus dimensiones físicas. |
 | `voxel_generate` | Genera una primitiva (`box`, `sphere`, `ellipsoid`, `cylinder`, `cone`, `pyramid`) en una parte, creándola si no existe. Acepta dimensiones en vóxeles (`size`) o centímetros (`size_cm`); soporta `hollow` y `mirror`. |
+| `voxel_generate_cup` | Genera una taza hueca y proporcionada, con pared fina, base reforzada, asa tubular abierta sin atravesar la boca y detalles cerámicos discretos. Acepta medidas físicas y colores. |
 | `voxel_edit` | Edita vóxeles con `set`, `clear`, `paint`, `fill`, `box` o `brush` (modos `add`, `paint`, `erase`). |
 | `voxel_add_part` | Añade una parte con nombre, tamaño y offset en voxeles, y padre opcional. |
 | `voxel_set_parent` | Reasigna el padre de una parte o la convierte en parte raíz (`parent_id: null`). |
@@ -106,6 +107,16 @@ Para usar el proyecto desde la raíz sin compilar release, `command` puede ser `
 | `voxel_undo` / `voxel_redo` | Deshacer/rehacer modificaciones del proyecto. |
 
 ### Generación procedural
+
+Para objetos habituales, usa primero el generador especializado disponible. `voxel_generate_cup` crea una taza funcional con paredes y asa dimensionadas juntas; evita construirla como un cilindro macizo más un círculo independiente. En modelos compuestos, usa piezas separadas para componentes que se mueven, pero conecta los elementos estructurales solo en sus puntos de unión. Mantén las paredes delgadas, refuerza la base y conserva libres las aperturas funcionales.
+
+`voxel_create_project` usa `0.25 cm/voxel` por defecto en MCP. Para conservar una escala más ligera, se puede elegir `0.5` o `1.0 cm/voxel`. Prefiere `size_cm` y parámetros físicos cuando el tamaño real importe.
+
+`voxel_generate_cup` admite `part`, `diameter_cm`, `height_cm`, `wall_thickness_cm`, `bottom_thickness_cm`, `handle`, `handle_width_cm`, `handle_thickness_cm`, `decorated` y los índices `color`, `accent_color` y `trim_color`. Ejemplo:
+
+```json
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"voxel_generate_cup","arguments":{"part":"Taza","diameter_cm":10,"height_cm":10}}}
+```
 
 `voxel_generate` acepta:
 

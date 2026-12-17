@@ -11,7 +11,7 @@ pub fn tool_create_project_schema() -> Value {
                 "template": {
                     "type": "string",
                     "enum": ["blank", "prop", "humanoid"],
-                    "description": "blank: free 32x32x32 canvas; prop: 16x16x16 starting object; humanoid: anatomical character template with 6 parts and animations."
+                    "description": "blank: free canvas; prop: small starting object; humanoid: anatomical character template with 6 parts and animations."
                 },
                 "name": {
                     "type": "string",
@@ -20,7 +20,7 @@ pub fn tool_create_project_schema() -> Value {
                 "voxel_size_cm": {
                     "type": "number",
                     "enum": [0.25, 0.5, 1.0],
-                    "description": "Physical edge length of each voxel in centimeters. Defaults to 1.0 cm. Use smaller voxels for finer detail at the same physical object size."
+                    "description": "Physical edge length of each voxel in centimeters. Defaults to 0.25 cm for detailed MCP-created models. Set 0.5 or 1.0 for larger, coarser voxels."
                 }
             },
             "required": ["template"],
@@ -104,6 +104,31 @@ pub fn tool_generate_schema() -> Value {
                 {"required": ["size"], "not": {"required": ["size_cm"]}},
                 {"required": ["size_cm"], "not": {"required": ["size"]}}
             ],
+            "additionalProperties": false
+        }
+    })
+}
+
+pub fn tool_generate_cup_schema() -> Value {
+    json!({
+        "name": "voxel_generate_cup",
+        "description": "Genera una taza proporcionada y hueca, con pared fina, base reforzada, asa tubular abierta en C unida al exterior en dos puntos y detalles cerámicos discretos. Las dimensiones se expresan en centímetros y se convierten a voxeles según la resolución del proyecto.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "part": {"type": "string", "default": "Taza", "description": "Nombre de la parte nueva. Reutiliza una parte vacía con el mismo nombre."},
+                "diameter_cm": {"type": "number", "minimum": 6, "maximum": 40, "default": 9},
+                "height_cm": {"type": "number", "minimum": 6, "maximum": 40, "default": 10},
+                "wall_thickness_cm": {"type": "number", "minimum": 0.25, "maximum": 1.5, "default": 0.5},
+                "bottom_thickness_cm": {"type": "number", "minimum": 0.25, "maximum": 2, "default": 0.75},
+                "handle": {"type": "boolean", "default": true},
+                "handle_width_cm": {"type": "number", "minimum": 2, "maximum": 10, "default": 4},
+                "handle_thickness_cm": {"type": "number", "minimum": 0.5, "maximum": 2.5, "default": 1.25},
+                "decorated": {"type": "boolean", "default": true},
+                "color": {"type": "integer", "minimum": 1, "maximum": 255, "default": 49, "description": "Color principal de porcelana."},
+                "accent_color": {"type": "integer", "minimum": 1, "maximum": 255, "default": 36, "description": "Color del esmalte y de las bandas finas."},
+                "trim_color": {"type": "integer", "minimum": 1, "maximum": 255, "default": 53, "description": "Color de los filetes y del medallón frontal."}
+            },
             "additionalProperties": false
         }
     })
@@ -365,6 +390,7 @@ pub fn all_schemas() -> Vec<Value> {
         tool_create_project_schema(),
         tool_set_voxel_size_schema(),
         tool_generate_schema(),
+        tool_generate_cup_schema(),
         tool_edit_schema(),
         tool_add_part_schema(),
         tool_set_parent_schema(),

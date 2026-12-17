@@ -34,6 +34,7 @@ pub fn call_tool(service: &mut StudioService, name: &str, args: &Map<String, Val
         "voxel_create_project" => project::tool_create_project(service, args),
         "voxel_set_voxel_size" => project::tool_set_voxel_size(service, args),
         "voxel_generate" => generate::tool_generate(service, args),
+        "voxel_generate_cup" => generate::tool_generate_cup(service, args),
         "voxel_edit" => edit::tool_edit(service, args),
         "voxel_add_part" => parts::tool_add_part(service, args),
         "voxel_set_parent" => parts::tool_set_parent(service, args),
