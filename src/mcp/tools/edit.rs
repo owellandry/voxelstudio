@@ -1,0 +1,265 @@
+use super::helpers::{
+    expand_mirror, ok, opt_array3, opt_box, opt_coordinates, opt_i64, opt_mirror,
+    opt_string, opt_u64, opt_u8, part_summary, project_summary, resolve_part_index, ToolResult,
+};
+use crate::application::studio_service::StudioService;
+use crate::domain::services::sculpt_ops::{
+    MAX_BOX_VOXELS, apply_box, apply_brush, apply_flood_fill,
+};
+use crate::shared::types::VoxelCoord;
+use serde_json::{Map, Value, json};
+use std::collections::HashSet;
+
+fn coords_from_args(
+    coordinates: Option<&[VoxelCoord]>,
+    box_arg: Option<([i32; 3], [i32; 3])>,
+) -> Result<HashSet<VoxelCoord>, String> {
+    let mut set = HashSet::new();
+    if let Some(list) = coordinates {
+        set.extend(list.iter().copied());
+    }
+    if let Some((min, max)) = box_arg {
+        let (lo0, hi0) = (min[0].min(max[0]), max[0].max(min[0]));
+        let (lo1, hi1) = (min[1].min(max[1]), max[1].max(min[1]));
+        let (lo2, hi2) = (min[2].min(max[2]), max[2].max(min[2]));
+        let volume = i64::from(hi0 - lo0 + 1) * i64::from(hi1 - lo1 + 1) * i64::from(hi2 - lo2 + 1);
+        if volume > MAX_BOX_VOXELS {
+            return Err(format!(
+                "Box too large: {volume} voxels (max {MAX_BOX_VOXELS})"
+            ));
+        }
+        for x in lo0..=hi0 {
+            for y in lo1..=hi1 {
+                for z in lo2..=hi2 {
+                    set.insert([x, y, z]);
+                }
+            }
+        }
+    }
+    if set.is_empty() {
+        return Err("Provide 'coordinates' or 'box'".to_string());
+    }
+    Ok(set)
+}
+
+enum EditMode {
+    Set,
+    Paint,
+    Clear,
+}
+
+enum EditPlan {
+    Voxels {
+        coords: HashSet<VoxelCoord>,
+        color: u8,
+        mode: EditMode,
+    },
+    Fill {
+        start: VoxelCoord,
+        color: u8,
+    },
+    Box {
+        min: [i32; 3],
+        max: [i32; 3],
+        color: u8,
+    },
+    Brush {
+        center: VoxelCoord,
+        radius: i32,
+        color: u8,
+        only_existing: bool,
+    },
+}
+
+pub fn tool_edit(service: &mut StudioService, args: &Map<String, Value>) -> ToolResult {
+    let operation = super::helpers::req_string(args, "operation")?.to_ascii_lowercase();
+    let part_name = opt_string(args, "part")?;
+    let part_id = opt_u64(args, "part_id")?;
+    let mirror = opt_mirror(args)?;
+    let coordinates = opt_coordinates(args)?;
+    let box_arg = opt_box(args)?;
+    let color = opt_u8(args, "color")?;
+    let center = opt_array3(args, "center")?;
+    let radius = opt_i64(args, "radius")?.unwrap_or(1);
+    let mode = opt_string(args, "mode")?
+        .unwrap_or_else(|| "add".to_string())
+        .to_ascii_lowercase();
+
+    let idx = resolve_part_index(&service.project, part_name.as_deref(), part_id)?;
+    let locked = service.project.parts[idx].locked;
+    if locked {
+        return Err(format!(
+            "Part is locked: {}",
+            service.project.parts[idx].name
+        ));
+    }
+
+    let plan = match operation.as_str() {
+        "set" | "paint" | "clear" => {
+            let coords = coords_from_args(coordinates.as_deref(), box_arg)?;
+            let color = match operation.as_str() {
+                "clear" => 0,
+                _ => color.unwrap_or(1),
+            };
+            if operation != "clear" && color == 0 {
+                return Err(format!("'{operation}' requires a color between 1 and 255"));
+            }
+            let mode = match operation.as_str() {
+                "set" => EditMode::Set,
+                "paint" => EditMode::Paint,
+                _ => EditMode::Clear,
+            };
+            EditPlan::Voxels {
+                coords,
+                color,
+                mode,
+            }
+        }
+        "fill" => {
+            let start = center
+                .or_else(|| coordinates.as_ref().and_then(|list| list.first().copied()))
+                .ok_or_else(|| "'fill' requires 'center' or 'coordinates'".to_string())?;
+            let color = color.unwrap_or(1);
+            EditPlan::Fill { start, color }
+        }
+        "box" => {
+            let (min, max) = box_arg.ok_or_else(|| "'box' requires a 'box' object".to_string())?;
+            let color = color.unwrap_or(1);
+            EditPlan::Box { min, max, color }
+        }
+        "brush" => {
+            let center = center.ok_or_else(|| "'brush' requires 'center'".to_string())?;
+            if radius < 1 {
+                return Err("'radius' must be >= 1".to_string());
+            }
+            let radius = i32::try_from(radius).map_err(|_| "'radius' is too large".to_string())?;
+            let (color, only_existing) = match mode.as_str() {
+                "erase" => (0u8, false),
+                "paint" => {
+                    let color = color.unwrap_or(1);
+                    if color == 0 {
+                        return Err("'paint' brush requires a color between 1 and 255".to_string());
+                    }
+                    (color, true)
+                }
+                _ => {
+                    let color = color.unwrap_or(1);
+                    if color == 0 {
+                        return Err("'add' brush requires a color between 1 and 255".to_string());
+                    }
+                    (color, false)
+                }
+            };
+            EditPlan::Brush {
+                center,
+                radius,
+                color,
+                only_existing,
+            }
+        }
+        other => return Err(format!("Unknown operation: {other}")),
+    };
+
+    service.push_undo();
+    let part = service
+        .project
+        .parts
+        .get_mut(idx)
+        .ok_or_else(|| "Part disappeared".to_string())?;
+
+    let (summary, changed) = match plan {
+        EditPlan::Voxels {
+            mut coords,
+            color,
+            mode,
+        } => {
+            expand_mirror(&mut coords, part.size, mirror);
+            match mode {
+                EditMode::Set => {
+                    let changed = crate::domain::services::generators::apply_coords(part, &coords, color);
+                    (
+                        format!("Set {} voxels in '{}'", coords.len(), part.name),
+                        changed,
+                    )
+                }
+                EditMode::Paint => {
+                    let mut changed = false;
+                    for &p in &coords {
+                        if part.in_bounds(p) && part.get(p) != 0 && part.set(p, color) {
+                            changed = true;
+                        }
+                    }
+                    (
+                        format!("Painted {} voxels in '{}'", changed as usize, part.name),
+                        changed,
+                    )
+                }
+                EditMode::Clear => {
+                    let mut changed = false;
+                    for &p in &coords {
+                        if part.in_bounds(p) && part.set(p, 0) {
+                            changed = true;
+                        }
+                    }
+                    (
+                        format!("Cleared {} voxels in '{}'", changed as usize, part.name),
+                        changed,
+                    )
+                }
+            }
+        }
+        EditPlan::Fill { start, color } => {
+            let changed = apply_flood_fill(part, start, color, mirror);
+            (
+                format!(
+                    "Flood fill {} in '{}'",
+                    if changed {
+                        "applied"
+                    } else {
+                        "found nothing to change"
+                    },
+                    part.name
+                ),
+                changed,
+            )
+        }
+        EditPlan::Box { min, max, color } => {
+            let changed = apply_box(part, min, max, color, mirror);
+            (
+                format!(
+                    "Box {} in '{}'",
+                    if changed { "applied" } else { "no change" },
+                    part.name
+                ),
+                changed,
+            )
+        }
+        EditPlan::Brush {
+            center,
+            radius,
+            color,
+            only_existing,
+        } => {
+            let changed = apply_brush(part, center, color, radius, only_existing, mirror);
+            (
+                format!(
+                    "Brush {} in '{}'",
+                    if changed { "applied" } else { "no change" },
+                    part.name
+                ),
+                changed,
+            )
+        }
+    };
+
+    if !changed {
+        service.undo_stack.pop();
+        return Err("Operation did not change any voxels".to_string());
+    }
+    let part = service.project.parts[idx].clone();
+    ok(json!({
+        "summary": summary,
+        "part": part_summary(&part),
+        "project": project_summary(&service.project),
+    }))
+}
