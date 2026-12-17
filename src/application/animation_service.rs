@@ -83,7 +83,7 @@ impl AnimationService {
             studio.status_msg = format!("Keyframe guardado: {} @ frame {}", part.name, frame);
             true
         } else {
-            studio.undo_stack.pop();
+            studio.cancel_undo();
             false
         }
     }
@@ -102,7 +102,7 @@ impl AnimationService {
             studio.status_msg = format!("Keyframe eliminado @ frame {frame}");
             true
         } else {
-            studio.undo_stack.pop();
+            studio.cancel_undo();
             false
         }
     }

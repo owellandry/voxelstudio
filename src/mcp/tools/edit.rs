@@ -185,27 +185,27 @@ pub fn tool_edit(service: &mut StudioService, args: &Map<String, Value>) -> Tool
                     )
                 }
                 EditMode::Paint => {
-                    let mut changed = false;
+                    let mut count = 0usize;
                     for &p in &coords {
                         if part.in_bounds(p) && part.get(p) != 0 && part.set(p, color) {
-                            changed = true;
+                            count += 1;
                         }
                     }
                     (
-                        format!("Painted {} voxels in '{}'", changed as usize, part.name),
-                        changed,
+                        format!("Painted {count} voxels in '{}'", part.name),
+                        count > 0,
                     )
                 }
                 EditMode::Clear => {
-                    let mut changed = false;
+                    let mut count = 0usize;
                     for &p in &coords {
                         if part.in_bounds(p) && part.set(p, 0) {
-                            changed = true;
+                            count += 1;
                         }
                     }
                     (
-                        format!("Cleared {} voxels in '{}'", changed as usize, part.name),
-                        changed,
+                        format!("Cleared {count} voxels in '{}'", part.name),
+                        count > 0,
                     )
                 }
             }
@@ -255,7 +255,7 @@ pub fn tool_edit(service: &mut StudioService, args: &Map<String, Value>) -> Tool
     };
 
     if !changed {
-        service.undo_stack.pop();
+        service.rollback_undo();
         return Err("Operation did not change any voxels".to_string());
     }
     let part = service.project.parts[idx].clone();

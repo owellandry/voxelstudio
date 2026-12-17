@@ -402,33 +402,10 @@ pub fn expand_mirror(coords: &mut HashSet<VoxelCoord>, size: [i32; 3], mirror: M
     if !(mirror.x || mirror.y || mirror.z) {
         return;
     }
-    let mut additions = Vec::new();
-    if mirror.x {
-        for p in coords.iter() {
-            let mut q = *p;
-            q[0] = size[0] - 1 - q[0];
-            if !coords.contains(&q) {
-                additions.push(q);
-            }
+    let seeds: Vec<VoxelCoord> = coords.iter().copied().collect();
+    for point in seeds {
+        for mirrored in crate::domain::services::sculpt_ops::mirrored_coords(point, size, mirror) {
+            coords.insert(mirrored);
         }
     }
-    if mirror.y {
-        for p in coords.iter() {
-            let mut q = *p;
-            q[1] = size[1] - 1 - q[1];
-            if !coords.contains(&q) {
-                additions.push(q);
-            }
-        }
-    }
-    if mirror.z {
-        for p in coords.iter() {
-            let mut q = *p;
-            q[2] = size[2] - 1 - q[2];
-            if !coords.contains(&q) {
-                additions.push(q);
-            }
-        }
-    }
-    coords.extend(additions);
 }

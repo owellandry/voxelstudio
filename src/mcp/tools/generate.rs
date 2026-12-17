@@ -26,7 +26,7 @@ fn build_coords(
         hollow_coords(&mut coords);
     }
     if mirror.x || mirror.y || mirror.z {
-        mirror_coords(&mut coords, center, mirror);
+        mirror_coords(&mut coords, center, size, mirror);
     }
     coords
 }
@@ -109,8 +109,7 @@ pub fn tool_generate(service: &mut StudioService, args: &Map<String, Value>) -> 
         .iter()
         .position(|p| p.name == part_name);
 
-    service.push_undo();
-    let (idx, is_new, coords, shift) = if let Some(idx) = existing {
+    let (idx, is_new, coords, shift, prepared_part) = if let Some(idx) = existing {
         if service.project.parts[idx].locked {
             return Err(format!("Part is locked: {part_name}"));
         }
@@ -122,7 +121,7 @@ pub fn tool_generate(service: &mut StudioService, args: &Map<String, Value>) -> 
         if coords.is_empty() {
             return Err("Generated shape is empty".to_string());
         }
-        (idx, false, coords, [0; 3])
+        (idx, false, coords, [0; 3], None)
     } else {
         let (part_size, shift, coords) = if let Some(ps) = part_size {
             let center = explicit_center.unwrap_or([ps[0] / 2, ps[1] / 2, ps[2] / 2]);
@@ -140,14 +139,20 @@ pub fn tool_generate(service: &mut StudioService, args: &Map<String, Value>) -> 
             let (part_size, min) = size_for_coords(&coords, 2);
             (part_size, min, coords)
         };
+        let part = VoxelPart::new(0, part_name.clone(), part_size);
+        (0, true, coords, shift, Some(part))
+    };
 
-        let id = service.project.next_part_id;
+    service.push_undo();
+    let idx = if let Some(mut part) = prepared_part {
+        part.id = service.project.next_part_id;
         service.project.next_part_id += 1;
-        let part = VoxelPart::new(id, part_name.clone(), part_size);
         service.project.parts.push(part);
         let idx = service.project.parts.len() - 1;
         service.project.active_part_idx = idx;
-        (idx, true, coords, shift)
+        idx
+    } else {
+        idx
     };
 
     let shifted: HashSet<crate::shared::types::VoxelCoord> = if shift != [0; 3] {
@@ -160,10 +165,7 @@ pub fn tool_generate(service: &mut StudioService, args: &Map<String, Value>) -> 
     };
     let changed = apply_coords(&mut service.project.parts[idx], &shifted, color);
     if !changed {
-        if is_new {
-            let new_id = service.project.parts[idx].id;
-            service.project.remove_part(new_id);
-        }
+        service.rollback_undo();
         return Err("Generation did not change any voxels".to_string());
     }
 

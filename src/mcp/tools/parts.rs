@@ -64,6 +64,7 @@ pub fn tool_set_parent(service: &mut StudioService, args: &Map<String, Value>) -
     }
     service.push_undo();
     if !service.project.set_part_parent(child, parent_id) {
+        service.rollback_undo();
         return Err("Could not reparent part (cycle or missing parent)".to_string());
     }
     let child_part = service.project.part_by_id(child).cloned();
@@ -84,6 +85,12 @@ pub fn tool_transform_part(service: &mut StudioService, args: &Map<String, Value
         return Err("Provide at least one of offset, rotation_deg or pivot".to_string());
     }
     let idx = resolve_part_index(&service.project, part_name.as_deref(), part_id)?;
+    if service.project.parts[idx].locked {
+        return Err(format!(
+            "Part is locked: {}",
+            service.project.parts[idx].name
+        ));
+    }
     service.push_undo();
     let part = service
         .project

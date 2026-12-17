@@ -142,7 +142,7 @@ impl McpSession {
 
     /// Deshace la última mutación fallida sin dejar rastro en `redo`.
     pub fn discard_last_undo(&mut self) {
-        self.service.undo_stack.pop();
+        self.service.rollback_undo();
     }
 
     pub fn ensure_parent_dir(path: &Path) -> Result<(), String> {

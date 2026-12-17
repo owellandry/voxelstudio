@@ -28,14 +28,37 @@ pub fn studio_card(
         });
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct DragCommit {
+    pub changed: bool,
+    pub started: bool,
+    pub finished: bool,
+}
+
+impl std::ops::BitOrAssign for DragCommit {
+    fn bitor_assign(&mut self, rhs: Self) {
+        self.changed |= rhs.changed;
+        self.started |= rhs.started;
+        self.finished |= rhs.finished;
+    }
+}
+
+pub fn drag_commit(response: &egui::Response) -> DragCommit {
+    DragCommit {
+        changed: response.changed(),
+        started: response.drag_started() || (response.changed() && !response.dragged()),
+        finished: response.drag_stopped() || response.lost_focus(),
+    }
+}
+
 pub fn axis_xyz_row(
     ui: &mut egui::Ui,
     label: &str,
     values: &mut [f32; 3],
     speed: f64,
     range: Option<std::ops::RangeInclusive<f32>>,
-) -> bool {
-    let mut changed = false;
+) -> DragCommit {
+    let mut commit = DragCommit::default();
     if !label.is_empty() {
         ui.label(RichText::new(label).small().color(TEXT_MUTED));
     }
@@ -64,13 +87,12 @@ pub fn axis_xyz_row(
                 if let Some(r) = &range {
                     dv = dv.range(r.clone());
                 }
-                if ui.add_sized([ui.available_width(), 20.0], dv).changed() {
-                    changed = true;
-                }
+                let response = ui.add_sized([ui.available_width(), 20.0], dv);
+                commit |= drag_commit(&response);
             });
         }
     });
-    changed
+    commit
 }
 
 pub fn axis_int_xyz_row(
@@ -78,8 +100,8 @@ pub fn axis_int_xyz_row(
     label: &str,
     values: &mut [i32; 3],
     range: std::ops::RangeInclusive<i32>,
-) -> bool {
-    let mut changed = false;
+) -> DragCommit {
+    let mut commit = DragCommit::default();
     ui.label(RichText::new(label).small().color(TEXT_MUTED));
     ui.columns(3, |cols| {
         let specs = [
@@ -103,13 +125,12 @@ pub fn axis_int_xyz_row(
                         );
                     });
                 let dv = egui::DragValue::new(&mut values[i]).range(range.clone());
-                if ui.add_sized([ui.available_width(), 20.0], dv).changed() {
-                    changed = true;
-                }
+                let response = ui.add_sized([ui.available_width(), 20.0], dv);
+                commit |= drag_commit(&response);
             });
         }
     });
-    changed
+    commit
 }
 
 pub fn tool_rail_button(

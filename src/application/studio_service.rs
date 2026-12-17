@@ -9,6 +9,11 @@ use crate::shared::types::{MirrorAxes, ToolKind, VoxelCoord};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+struct PendingCancel {
+    redo: Vec<VoxelProject>,
+    dirty: bool,
+}
+
 pub struct StudioService {
     pub project: VoxelProject,
     pub current_file: Option<PathBuf>,
@@ -24,6 +29,9 @@ pub struct StudioService {
     pub stroke_touched: HashSet<VoxelCoord>,
     pub status_msg: String,
     pub public_routes: PublicRoutes,
+    gesture_before: Option<VoxelProject>,
+    gesture_owner: Option<&'static str>,
+    pending_cancel: Option<PendingCancel>,
     repo: Box<dyn ProjectRepositoryPort>,
 }
 
@@ -47,6 +55,9 @@ impl StudioService {
             stroke_touched: HashSet::new(),
             status_msg,
             public_routes,
+            gesture_before: None,
+            gesture_owner: None,
+            pending_cancel: None,
             repo,
         }
     }
@@ -56,11 +67,69 @@ impl StudioService {
         if self.undo_stack.len() > 60 {
             self.undo_stack.remove(0);
         }
-        self.redo_stack.clear();
+        self.pending_cancel = Some(PendingCancel {
+            redo: std::mem::take(&mut self.redo_stack),
+            dirty: self.dirty,
+        });
         self.dirty = true;
     }
 
+    /// Drops the undo entry created by the last `push_undo` and restores redo.
+    pub fn cancel_undo(&mut self) {
+        self.undo_stack.pop();
+        self.restore_pending_cancel();
+    }
+
+    /// Restores the project and the redo stack from the last `push_undo`.
+    pub fn rollback_undo(&mut self) {
+        if let Some(previous) = self.undo_stack.pop() {
+            self.project = previous;
+        }
+        self.restore_pending_cancel();
+    }
+
+    fn restore_pending_cancel(&mut self) {
+        if let Some(saved) = self.pending_cancel.take() {
+            self.redo_stack = saved.redo;
+            self.dirty = saved.dirty;
+        }
+    }
+
+    pub fn gesture_is_idle(&self) -> bool {
+        self.gesture_owner.is_none()
+    }
+
+    /// Snapshots the project once for a continuous edit such as a drag.
+    pub fn begin_gesture_named(&mut self, owner: &'static str) {
+        if self.gesture_owner.is_some() {
+            return;
+        }
+        self.gesture_before = Some(self.project.clone());
+        self.gesture_owner = Some(owner);
+    }
+
+    /// Commits one undo step when the gesture changed the project.
+    pub fn end_gesture_named(&mut self, owner: &'static str) -> bool {
+        if self.gesture_owner != Some(owner) {
+            return false;
+        }
+        self.gesture_owner = None;
+        let Some(before) = self.gesture_before.take() else {
+            return false;
+        };
+        if self.project == before {
+            return false;
+        }
+        let current = std::mem::replace(&mut self.project, before);
+        self.push_undo();
+        self.project = current;
+        true
+    }
+
     pub fn undo(&mut self) -> bool {
+        self.gesture_before = None;
+        self.gesture_owner = None;
+        self.pending_cancel = None;
         if let Some(prev) = self.undo_stack.pop() {
             self.redo_stack.push(self.project.clone());
             self.project = prev;
@@ -72,6 +141,9 @@ impl StudioService {
     }
 
     pub fn redo(&mut self) -> bool {
+        self.gesture_before = None;
+        self.gesture_owner = None;
+        self.pending_cancel = None;
         if let Some(next) = self.redo_stack.pop() {
             self.undo_stack.push(self.project.clone());
             self.project = next;
@@ -88,6 +160,9 @@ impl StudioService {
         self.dirty = false;
         self.undo_stack.clear();
         self.redo_stack.clear();
+        self.gesture_before = None;
+        self.gesture_owner = None;
+        self.pending_cancel = None;
         self.box_drag_start = None;
         self.stroke_active = false;
         self.stroke_touched.clear();
@@ -279,7 +354,7 @@ impl StudioService {
             }
             Some(part.id)
         } else {
-            self.undo_stack.pop();
+            self.rollback_undo();
             None
         }
     }
