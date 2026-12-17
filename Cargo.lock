@@ -3261,6 +3261,7 @@ dependencies = [
  "egui-phosphor",
  "flate2",
  "glam",
+ "image",
  "rfd",
  "serde",
  "serde_json",

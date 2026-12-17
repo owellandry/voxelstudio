@@ -101,6 +101,7 @@ Para usar el proyecto desde la raíz sin compilar release, `command` puede ser `
 | `voxel_remove_part` | Elimina una parte; sus hijos quedan raíz y se liberan sus tracks de animación. |
 | `voxel_get_project` | Resumen del proyecto y, opcionalmente, vóxeles de una parte con `include_voxels` y `max_voxels`. |
 | `voxel_export` | Exporta a `.vxst`, `.vxls`, `.vox`, `.obj` (+ `.mtl`) o `.ply`; rechaza mallas vacías y requiere voxeles visibles. |
+| `voxel_preview` | Guarda un PNG 1920×1080 con ocho vistas: superior, inferior, frente, atrás, izquierda, derecha y dos ángulos 3/4. Acepta `width` y `height` opcionales. |
 | `voxel_import` | Importa `.vxst`, `.vxls` o `.vox` y reemplaza el proyecto en memoria. |
 | `voxel_undo` / `voxel_redo` | Deshacer/rehacer modificaciones del proyecto. |
 
@@ -154,6 +155,12 @@ Ejemplo: pincel de pintura en la cabeza y borrado de una caja:
 ### Inspección y exportación
 
 `voxel_get_project` devuelve el resumen del proyecto (incluido `voxel_size_cm`, partes, tamaños físicos en cm, vóxeles y animaciones) y, si pasas `part`/`part_id` con `include_voxels: true`, la lista de vóxeles. Usa `max_voxels` (por defecto 5000, máximo 100000) para acotar la respuesta; incluye `truncated` cuando hay más vóxeles.
+
+`voxel_preview` rasteriza el proyecto actual sin abrir la interfaz gráfica y escribe una lámina PNG en la ruta indicada. Por defecto mide 1920×1080 y muestra ocho vistas ortográficas con sombreado y oclusión ambiental por vóxel. Ejemplo:
+
+```json
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"voxel_preview","arguments":{"path":"C:/temp/modelo_vistas.png"}}}
+```
 
 La escala se puede escoger también desde el selector de la barra superior. Al cambiarla, VoxelStudio ajusta la cuadrícula para conservar las dimensiones físicas del modelo. Para generar un modelo de dimensiones físicas fijas con más detalle, selecciona una resolución fina y pasa `size_cm`. Ejemplo: una caja de 30 cm de ancho equivale a 30, 60 o 120 voxeles con resoluciones de 1, 0,5 o 0,25 cm, respectivamente.
 

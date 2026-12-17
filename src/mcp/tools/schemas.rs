@@ -312,6 +312,23 @@ pub fn tool_export_schema() -> Value {
     })
 }
 
+pub fn tool_preview_schema() -> Value {
+    json!({
+        "name": "voxel_preview",
+        "description": "Render a PNG contact sheet with eight orthographic model views: top, bottom, front, back, left, right and two front three-quarter views. Defaults to 1920x1080.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Destination .png path."},
+                "width": {"type": "integer", "minimum": 800, "maximum": 4096, "default": 1920},
+                "height": {"type": "integer", "minimum": 450, "maximum": 4096, "default": 1080}
+            },
+            "required": ["path"],
+            "additionalProperties": false
+        }
+    })
+}
+
 pub fn tool_import_schema() -> Value {
     json!({
         "name": "voxel_import",
@@ -356,6 +373,7 @@ pub fn all_schemas() -> Vec<Value> {
         tool_remove_part_schema(),
         tool_get_project_schema(),
         tool_export_schema(),
+        tool_preview_schema(),
         tool_import_schema(),
         tool_undo_schema(),
         tool_redo_schema(),

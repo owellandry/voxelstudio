@@ -13,6 +13,7 @@ mod edit;
 mod generate;
 mod helpers;
 mod parts;
+mod preview;
 mod project;
 mod schemas;
 mod undo_redo;
@@ -40,6 +41,7 @@ pub fn call_tool(service: &mut StudioService, name: &str, args: &Map<String, Val
         "voxel_duplicate_part" => parts::tool_duplicate_part(service, args),
         "voxel_remove_part" => parts::tool_remove_part(service, args),
         "voxel_get_project" => project::tool_get_project(service, args),
+        "voxel_preview" => preview::tool_preview(service, args),
         "voxel_export" => project::tool_export(service, args),
         "voxel_import" => project::tool_import(service, args),
         "voxel_undo" => undo_redo::tool_undo(service, args),
