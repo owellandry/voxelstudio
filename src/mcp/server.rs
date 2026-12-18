@@ -191,17 +191,15 @@ fn read_resource(session: &McpSession, params: &Value) -> Result<Value, (i64, St
                 .service
                 .project
                 .palette
-                .colors
                 .iter()
                 .enumerate()
                 .filter(|(idx, rgba)| *idx > 0 && rgba[3] > 0)
                 .map(|(idx, rgba)| {
-                    let group = crate::domain::entities::voxel::Palette::semantic_group(idx as u8);
                     json!({
                         "index": idx,
                         "hex": format!("#{:02X}{:02X}{:02X}", rgba[0], rgba[1], rgba[2]),
                         "rgba": rgba,
-                        "group": group
+                        "group": palette_semantic_group(idx as u8)
                     })
                 })
                 .collect();
@@ -219,6 +217,20 @@ fn read_resource(session: &McpSession, params: &Value) -> Result<Value, (i64, St
             }))
         }
         _ => Err((-32602, format!("Unknown resource URI: {uri}"))),
+    }
+}
+
+fn palette_semantic_group(idx: u8) -> &'static str {
+    match idx {
+        1..=8 => "grayscale_base",
+        9..=16 => "skin_wood_leather",
+        17..=24 => "red_rust_terracotta",
+        25..=32 => "olive_moss_foliage",
+        33..=40 => "blue_slate_denim",
+        41..=48 => "ochre_amber_sand",
+        49..=56 => "neutral_steel_cloth",
+        57..=64 => "purple_neon_accent",
+        _ => "custom",
     }
 }
 
