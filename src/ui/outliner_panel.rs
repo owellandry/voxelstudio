@@ -1,7 +1,6 @@
-use crate::domain::entities::voxel::MAX_PART_SIZE;
 use crate::application::studio_service::StudioService;
-use crate::domain::entities::voxel::VoxelProject;
-use crate::shared::components::{axis_int_xyz_row, axis_xyz_row, studio_card, DragCommit};
+use crate::domain::entities::voxel::{MAX_PART_SIZE, VoxelProject};
+use crate::shared::components::{DragCommit, axis_int_xyz_row, axis_xyz_row, studio_card};
 use crate::shared::theme::{ACCENT_AMBER, ACCENT_BLUE, BG_PANEL, BORDER_SUBTLE, TEXT_MUTED};
 use crate::shared::types::StudioMode;
 use crate::ui::app::VoxelStudioApp;
@@ -10,6 +9,51 @@ use egui_phosphor::regular as icons;
 use glam::Vec3;
 
 pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
+    let layers_title = app.studio.i18n.t("outliner.layers_title").to_string();
+    let add_layer_lbl = app.studio.i18n.t("outliner.add_layer").to_string();
+    let add_layer_tip = app.studio.i18n.t("outliner.add_layer_tip").to_string();
+    let dup_lbl = app.studio.i18n.t("outliner.duplicate").to_string();
+    let del_part_tip = app.studio.i18n.t("outliner.delete_part_tip").to_string();
+    let show_hide_tip = app.studio.i18n.t("outliner.show_hide_tip").to_string();
+    let lock_tip = app.studio.i18n.t("outliner.lock_tip").to_string();
+
+    let next_n = (app.studio.project.parts.len() + 1).to_string();
+    let default_layer_name = app
+        .studio
+        .i18n
+        .tf("outliner.default_layer_name", &[("n", &next_n)]);
+    let part_added_msg = app.studio.i18n.t("status.part_added").to_string();
+    let part_dup_msg = app.studio.i18n.t("status.part_duplicated").to_string();
+    let part_removed_msg = app.studio.i18n.t("status.part_removed").to_string();
+    let part_locked_msg = app.studio.i18n.t("status.part_locked").to_string();
+    let volume_too_small_msg = app.studio.i18n.t("status.volume_too_small").to_string();
+    let shift_oob_msg = app.studio.i18n.t("status.shift_out_of_bounds").to_string();
+    let hierarchy_updated_msg = app.studio.i18n.t("status.hierarchy_updated").to_string();
+
+    let card_title = match app.mode {
+        StudioMode::Modeling => app.studio.i18n.t("outliner.card_modeling"),
+        StudioMode::Rig => app.studio.i18n.t("outliner.card_rig"),
+        StudioMode::Animation => app.studio.i18n.t("outliner.card_animation"),
+    }
+    .to_string();
+    let root_none_lbl = app.studio.i18n.t("outliner.root_none").to_string();
+    let rig_help_lbl = app.studio.i18n.t("outliner.rig_help").to_string();
+    let parent_lbl = app.studio.i18n.t("outliner.parent_label").to_string();
+    let part_lbl = app.studio.i18n.t("outliner.part_label").to_string();
+    let focus_part_tip = app.studio.i18n.t("outliner.focus_part_tip").to_string();
+    let anim_offset_lbl = app.studio.i18n.t("outliner.anim_offset").to_string();
+    let anim_rot_lbl = app.studio.i18n.t("outliner.anim_rot").to_string();
+    let reset_zero_deg_lbl = app.studio.i18n.t("outliner.reset_zero_deg").to_string();
+    let local_offset_lbl = app.studio.i18n.t("outliner.local_offset").to_string();
+    let base_rotation_lbl = app.studio.i18n.t("outliner.base_rotation").to_string();
+    let reset_lbl = app.studio.i18n.t("outliner.reset").to_string();
+    let local_pivot_lbl = app.studio.i18n.t("outliner.local_pivot").to_string();
+    let center_lbl = app.studio.i18n.t("outliner.center").to_string();
+    let volume_voxels_lbl = app.studio.i18n.t("outliner.volume_voxels").to_string();
+    let auto_grow_hint_lbl = app.studio.i18n.t("outliner.auto_grow_hint").to_string();
+    let shift_voxels_lbl = app.studio.i18n.t("outliner.shift_voxels").to_string();
+    let phys_size_tmpl = app.studio.i18n.t("outliner.physical_size").to_string();
+
     egui::SidePanel::right("outliner_panel")
         .default_width(282.0)
         .resizable(true)
@@ -22,30 +66,31 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let voxel_size_cm = app.studio.project.voxel_size_cm;
-                studio_card(ui, icons::STACK, "Capas / Partes (Opcional)", |ui| {
+                studio_card(ui, icons::STACK, &layers_title, |ui| {
                     ui.horizontal(|ui| {
                         if ui
-                            .button(format!("{} Capa", icons::PLUS))
-                            .on_hover_text("Añadir otra capa voxel")
+                            .button(format!("{} {add_layer_lbl}", icons::PLUS))
+                            .on_hover_text(&add_layer_tip)
                             .clicked()
                         {
+                            app.studio.box_drag_start = None;
                             app.studio.push_undo();
-                            let n = app.studio.project.parts.len() + 1;
                             let idx = app.studio.project.add_part(
-                                format!("Capa {n}"),
+                                default_layer_name.clone(),
                                 [32, 32, 32],
                                 [0.0, 0.0, 0.0],
                             );
                             let id = app.studio.project.parts[idx].id;
                             app.sync_gpu_part(id);
-                            app.studio.status_msg = "Nueva capa voxel libre añadida".to_string();
+                            app.studio.status_msg = part_added_msg.clone();
                         }
-                        if ui.button(format!("{} Duplicar", icons::COPY)).clicked() {
+                        if ui.button(format!("{} {dup_lbl}", icons::COPY)).clicked() {
+                            app.studio.box_drag_start = None;
                             app.studio.push_undo();
                             if let Some(idx) = app.studio.project.duplicate_active_part() {
                                 let id = app.studio.project.parts[idx].id;
                                 app.sync_gpu_part(id);
-                                app.studio.status_msg = "Parte duplicada".to_string();
+                                app.studio.status_msg = part_dup_msg.clone();
                             } else {
                                 app.studio.rollback_undo();
                             }
@@ -53,13 +98,14 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         let can_del = app.studio.project.parts.len() > 1;
                         if ui
                             .add_enabled(can_del, egui::Button::new(icons::TRASH))
-                            .on_hover_text("Eliminar parte activa")
+                            .on_hover_text(&del_part_tip)
                             .clicked()
                         {
+                            app.studio.box_drag_start = None;
                             app.studio.push_undo();
                             app.studio.project.remove_active_part();
                             app.sync_gpu_all();
-                            app.studio.status_msg = "Parte eliminada".to_string();
+                            app.studio.status_msg = part_removed_msg.clone();
                         }
                     });
 
@@ -114,7 +160,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                     };
                                     if ui
                                         .add(egui::Button::new(eye_icon).frame(false))
-                                        .on_hover_text("Mostrar / Ocultar")
+                                        .on_hover_text(&show_hide_tip)
                                         .clicked()
                                     {
                                         toggle_visible = Some(idx);
@@ -128,7 +174,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                     };
                                     if ui
                                         .add(egui::Button::new(lock_icon).frame(false))
-                                        .on_hover_text("Bloquear edición")
+                                        .on_hover_text(&lock_tip)
                                         .clicked()
                                     {
                                         toggle_locked = Some(idx);
@@ -215,12 +261,6 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                 let mut shift_req: Option<[i32; 3]> = None;
                 let mut volume_clamped = false;
 
-                let card_title = match app.mode {
-                    StudioMode::Modeling => "Transformación Base",
-                    StudioMode::Rig => "Configurar Rig",
-                    StudioMode::Animation => "Pose Animada (Frame Actual)",
-                };
-
                 let pose_override = (app.mode == StudioMode::Animation)
                     .then_some(app.anim.frame)
                     .and_then(|f| app.studio.project.active_animation().map(|c| (c, f)));
@@ -233,7 +273,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
 
                 let parent_options: Vec<(Option<u64>, String)> =
                     if let Some((aid, ..)) = active_info {
-                        let mut opts = vec![(None, "(Ninguno — Raíz)".to_string())];
+                        let mut opts = vec![(None, root_none_lbl.clone())];
                         for p in &app.studio.project.parts {
                             if p.id != aid && !app.studio.project.is_descendant(p.id, aid) {
                                 opts.push((Some(p.id), p.name.clone()));
@@ -244,7 +284,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         Vec::new()
                     };
 
-                studio_card(ui, icons::ARROWS_OUT_CARDINAL, card_title, |ui| {
+                studio_card(ui, icons::ARROWS_OUT_CARDINAL, &card_title, |ui| {
                     if let Some((part_id, curr_parent, part_center, mut anim_off, mut anim_rot)) =
                         active_info
                     {
@@ -253,18 +293,12 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                 .iter()
                                 .find(|(id, _)| *id == curr_parent)
                                 .map(|(_, name)| name.as_str())
-                                .unwrap_or("(Ninguno — Raíz)");
+                                .unwrap_or(root_none_lbl.as_str());
 
-                            ui.label(
-                                RichText::new(
-                                    "Selecciona una parte en el viewport y asígnale su padre.",
-                                )
-                                .small()
-                                .color(TEXT_MUTED),
-                            );
+                            ui.label(RichText::new(&rig_help_lbl).small().color(TEXT_MUTED));
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(icons::LINK).small().color(TEXT_MUTED));
-                                ui.label(RichText::new("Padre:").small().color(TEXT_MUTED));
+                                ui.label(RichText::new(&parent_lbl).small().color(TEXT_MUTED));
                                 egui::ComboBox::from_id_salt("parent_combo")
                                     .selected_text(curr_parent_label)
                                     .width(155.0)
@@ -284,7 +318,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
 
                         if let Some(part) = app.studio.project.active_part_mut() {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new("Parte:").small().color(TEXT_MUTED));
+                                ui.label(RichText::new(&part_lbl).small().color(TEXT_MUTED));
                                 let before_name = part.name.clone();
                                 let name_response = ui.add(
                                     egui::TextEdit::singleline(&mut part.name).desired_width(135.0),
@@ -295,7 +329,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                 }
                                 if ui
                                     .button(icons::CROSSHAIR)
-                                    .on_hover_text("Enfocar cámara en esta parte")
+                                    .on_hover_text(&focus_part_tip)
                                     .clicked()
                                 {
                                     focus_target = Some(part_center);
@@ -305,24 +339,17 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                             ui.add_space(4.0);
 
                             if app.mode == StudioMode::Animation {
-                                anim_edit |= axis_xyz_row(
-                                    ui,
-                                    "Posición Local Animada (voxeles)",
-                                    &mut anim_off,
-                                    0.1,
-                                    None,
-                                );
+                                anim_edit |=
+                                    axis_xyz_row(ui, &anim_offset_lbl, &mut anim_off, 0.1, None);
                                 ui.add_space(4.0);
                                 ui.horizontal(|ui| {
                                     ui.label(
-                                        RichText::new("Rotación / Pose (°)")
-                                            .small()
-                                            .color(TEXT_MUTED),
+                                        RichText::new(&anim_rot_lbl).small().color(TEXT_MUTED),
                                     );
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
-                                            if ui.small_button("Reset 0°").clicked() {
+                                            if ui.small_button(&reset_zero_deg_lbl).clicked() {
                                                 anim_rot = [0.0, 0.0, 0.0];
                                                 anim_edit.changed = true;
                                                 anim_edit.started = true;
@@ -341,7 +368,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                 let before_offset = part.offset;
                                 offset_edit = axis_xyz_row(
                                     ui,
-                                    "Posición Local (Offset en voxeles)",
+                                    &local_offset_lbl,
                                     &mut part.offset,
                                     0.1,
                                     None,
@@ -354,14 +381,14 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                 ui.add_space(4.0);
                                 ui.horizontal(|ui| {
                                     ui.label(
-                                        RichText::new("Rotación Base (°)")
+                                        RichText::new(&base_rotation_lbl)
                                             .small()
                                             .color(TEXT_MUTED),
                                     );
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
-                                            if ui.small_button("Reset").clicked() {
+                                            if ui.small_button(&reset_lbl).clicked() {
                                                 reset_rotation = true;
                                             }
                                         },
@@ -383,14 +410,12 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                 ui.add_space(4.0);
                                 ui.horizontal(|ui| {
                                     ui.label(
-                                        RichText::new("Pivote Local (voxeles)")
-                                            .small()
-                                            .color(TEXT_MUTED),
+                                        RichText::new(&local_pivot_lbl).small().color(TEXT_MUTED),
                                     );
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
-                                            if ui.small_button("Centrar").clicked() {
+                                            if ui.small_button(&center_lbl).clicked() {
                                                 center_pivot = true;
                                             }
                                         },
@@ -408,7 +433,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                     let before_size = part.size;
                                     size_edit = axis_int_xyz_row(
                                         ui,
-                                        "Volumen (Vóxeles)",
+                                        &volume_voxels_lbl,
                                         &mut part.size,
                                         1..=MAX_PART_SIZE,
                                     );
@@ -419,29 +444,27 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                         size_pair = Some((before_size, part.size));
                                     }
                                     transform_changed |= size_edit.changed;
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "Tamaño físico: {:.2} × {:.2} × {:.2} cm",
-                                            part.size[0] as f32 * voxel_size_cm,
-                                            part.size[1] as f32 * voxel_size_cm,
-                                            part.size[2] as f32 * voxel_size_cm,
-                                        ))
-                                        .small()
-                                        .color(TEXT_MUTED),
-                                    );
-                                    ui.label(
-                                        RichText::new(
-                                            "El área crece al colocar cubos fuera del borde.",
+                                    let phys_txt = phys_size_tmpl
+                                        .replace(
+                                            "{x}",
+                                            &format!("{:.2}", part.size[0] as f32 * voxel_size_cm),
                                         )
-                                        .small()
-                                        .color(TEXT_MUTED),
+                                        .replace(
+                                            "{y}",
+                                            &format!("{:.2}", part.size[1] as f32 * voxel_size_cm),
+                                        )
+                                        .replace(
+                                            "{z}",
+                                            &format!("{:.2}", part.size[2] as f32 * voxel_size_cm),
+                                        );
+                                    ui.label(RichText::new(phys_txt).small().color(TEXT_MUTED));
+                                    ui.label(
+                                        RichText::new(&auto_grow_hint_lbl).small().color(TEXT_MUTED),
                                     );
 
                                     ui.add_space(6.0);
                                     ui.label(
-                                        RichText::new("Desplazar Vóxeles")
-                                            .small()
-                                            .color(TEXT_MUTED),
+                                        RichText::new(&shift_voxels_lbl).small().color(TEXT_MUTED),
                                     );
                                     ui.horizontal(|ui| {
                                         for (lbl, delta) in [
@@ -521,8 +544,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     );
                 }
                 if volume_clamped {
-                    app.studio.status_msg =
-                        "El volumen no puede ser menor que los vóxeles existentes".to_string();
+                    app.studio.status_msg = volume_too_small_msg;
                 }
                 if reset_rotation && app.studio.project.parts[part_idx].rotation_deg != [0.0; 3] {
                     if app.studio.gesture_is_idle() {
@@ -548,16 +570,16 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     }
                 }
                 if let Some(delta) = shift_req {
+                    app.studio.box_drag_start = None;
                     if app.studio.project.parts[part_idx].locked {
-                        app.studio.status_msg = "La parte activa está bloqueada".to_string();
+                        app.studio.status_msg = part_locked_msg;
                         mesh_dirty_id = None;
                     } else if app.studio.gesture_is_idle() {
                         app.studio.begin_gesture_named("shift");
                         let moved = app.studio.project.parts[part_idx].shift_voxels(delta);
                         let committed = app.studio.end_gesture_named("shift");
                         if !moved {
-                            app.studio.status_msg =
-                                "El desplazamiento no cabe en el tamaño máximo".to_string();
+                            app.studio.status_msg = shift_oob_msg;
                             mesh_dirty_id = None;
                         } else if !committed {
                             mesh_dirty_id = None;
@@ -570,7 +592,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     app.studio.end_gesture_named("parent");
                     if updated {
                         app.sync_gpu_transforms_and_anim();
-                        app.studio.status_msg = "Jerarquía actualizada".to_string();
+                        app.studio.status_msg = hierarchy_updated_msg;
                     }
                 }
                 if anim_edit.started {

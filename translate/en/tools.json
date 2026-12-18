@@ -1,0 +1,45 @@
+{
+  "tools": {
+    "panel_title": "Tools",
+    "brush_symmetry_title": "Brush & Symmetry",
+    "size_label": "Size",
+    "mirror_label": "Mirror (Shortcuts X / Y / Z)",
+    "palette_title": "Color Palette",
+    "swatch_label": "Swatch #{idx}"
+  },
+  "tool": {
+    "add": {
+      "label": "Add (1)",
+      "desc": "Places voxels on the targeted face"
+    },
+    "erase": {
+      "label": "Erase (2)",
+      "desc": "Removes the targeted voxel"
+    },
+    "paint": {
+      "label": "Paint (3)",
+      "desc": "Changes the color of existing voxels"
+    },
+    "fill": {
+      "label": "Fill (4)",
+      "desc": "Fills connected voxels of the same color"
+    },
+    "box_add": {
+      "label": "Box + (5)",
+      "desc": "Drag from point to point to create a 3D box"
+    },
+    "box_erase": {
+      "label": "Box - (6)",
+      "desc": "Drag from point to point to erase a 3D box"
+    },
+    "eyedropper": {
+      "label": "Eyedropper (7)",
+      "desc": "Picks the color of the targeted voxel"
+    }
+  },
+  "interp": {
+    "linear": "Linear",
+    "ease_in_out": "Ease",
+    "step": "Step"
+  }
+}

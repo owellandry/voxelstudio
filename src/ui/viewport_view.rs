@@ -15,6 +15,14 @@ use std::sync::Arc;
 pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
     app.camera.tick(ctx);
 
+    let hud_grid = app.studio.i18n.t("viewport.hud_grid").to_string();
+    let hud_edges = app.studio.i18n.t("viewport.hud_edges").to_string();
+    let hud_bounds = app.studio.i18n.t("viewport.hud_bounds").to_string();
+    let hud_isolate = app.studio.i18n.t("viewport.hud_isolate").to_string();
+    let cam_34 = app.studio.i18n.t("viewport.cam_34").to_string();
+    let cam_center_tip = app.studio.i18n.t("viewport.cam_center_tip").to_string();
+    let part_locked_msg = app.studio.i18n.t("status.part_locked").to_string();
+
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
         .show(ctx, |ui| {
@@ -131,27 +139,40 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
             };
 
             if primary_pressed && viewport_hovered {
+                if app.studio.stroke_active || app.studio.box_drag_start.is_some() {
+                    app.studio.reset_interaction_state();
+                }
                 if app.mode != StudioMode::Modeling || ctrl_down {
                     if let Some(hit) = app.hover_hit {
                         app.studio.project.active_part_idx = hit.part_idx;
                         app.sync_gpu_transforms_and_anim();
                         if let Some(p) = app.studio.project.active_part() {
-                            app.studio.status_msg = format!("Parte seleccionada: {}", p.name);
+                            let p_name = p.name.clone();
+                            app.studio.status_msg = app
+                                .studio
+                                .i18n
+                                .tf("status.part_selected", &[("name", &p_name)]);
                         }
                     }
                 } else if effective_tool == ToolKind::Eyedropper {
                     if let Some(hit) = app.hover_hit {
                         if !hit.hit_floor {
-                            let c = app.studio.project.parts[hit.part_idx].get(hit.hit_voxel);
-                            if c != 0 {
-                                app.studio.selected_color = c;
-                                app.studio.status_msg = format!("Color #{c} capturado");
+                            if let Some(part) = app.studio.project.parts.get(hit.part_idx) {
+                                let c = part.get(hit.hit_voxel);
+                                if c != 0 {
+                                    app.studio.selected_color = c;
+                                    let c_str = c.to_string();
+                                    app.studio.status_msg = app
+                                        .studio
+                                        .i18n
+                                        .tf("status.color_picked", &[("color", &c_str)]);
+                                }
                             }
                         }
                     }
                 } else if let Some(part) = app.studio.project.active_part() {
                     if part.locked {
-                        app.studio.status_msg = "La parte activa está bloqueada".to_string();
+                        app.studio.status_msg = part_locked_msg.clone();
                     } else if matches!(effective_tool, ToolKind::BoxAdd | ToolKind::BoxErase) {
                         if let Some(hit) = app.hover_hit {
                             let anchor = if effective_tool == ToolKind::BoxAdd {
@@ -203,6 +224,10 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         }
                     }
                 }
+                app.studio.end_gesture_named("stroke");
+                app.studio.stroke_active = false;
+                app.studio.stroke_touched.clear();
+            } else if !primary_down && app.studio.stroke_active {
                 app.studio.end_gesture_named("stroke");
                 app.studio.stroke_active = false;
                 app.studio.stroke_touched.clear();
@@ -265,7 +290,11 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
             };
 
             let cam_pos = app.camera.eye();
-            if let Ok(mut gpu) = app.shared_gpu.lock() {
+            {
+                let mut gpu = app
+                    .shared_gpu
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
                 gpu.view_proj = view_proj;
                 gpu.camera_pos = cam_pos;
                 gpu.overlay = RenderOverlayState {
@@ -295,16 +324,17 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                             clip.height_px,
                         );
                     }
-                    if let Ok(mut guard) = shared_gpu.lock() {
-                        let state = &mut *guard;
-                        if state.renderer.is_none() {
-                            state.renderer = GlVoxelRenderer::new(gl).ok();
-                        }
-                        let vp = state.view_proj;
-                        let cp = state.camera_pos;
-                        if let Some(r) = state.renderer.as_mut() {
-                            r.paint(gl, &state.project_snapshot, vp, cp, &state.overlay);
-                        }
+                    let mut guard = shared_gpu
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    let state = &mut *guard;
+                    if state.renderer.is_none() {
+                        state.renderer = GlVoxelRenderer::new(gl).ok();
+                    }
+                    let vp = state.view_proj;
+                    let cp = state.camera_pos;
+                    if let Some(r) = state.renderer.as_mut() {
+                        r.paint(gl, &state.project_snapshot, vp, cp, &state.overlay);
                     }
                 })),
             };
@@ -323,19 +353,19 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         ui.horizontal(|ui| {
                             ui.toggle_value(
                                 &mut app.show_grid,
-                                format!("{} Grilla", icons::GRID_FOUR),
+                                format!("{} {hud_grid}", icons::GRID_FOUR),
                             );
                             ui.toggle_value(
                                 &mut app.show_voxel_edges,
-                                format!("{} Bordes", icons::SQUARE),
+                                format!("{} {hud_edges}", icons::SQUARE),
                             );
                             ui.toggle_value(
                                 &mut app.show_part_bounds,
-                                format!("{} Caja", icons::BOUNDING_BOX),
+                                format!("{} {hud_bounds}", icons::BOUNDING_BOX),
                             );
                             ui.toggle_value(
                                 &mut app.focus_active_part,
-                                format!("{} Aislar", icons::CUBE_FOCUS),
+                                format!("{} {hud_isolate}", icons::CUBE_FOCUS),
                             );
                         });
                     });
@@ -358,7 +388,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     .inner_margin(egui::Margin::symmetric(6, 3))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            if ui.small_button("3/4").clicked() {
+                            if ui.small_button(&cam_34).clicked() {
                                 app.camera.frame_project_at(
                                     &app.studio.project,
                                     0.55,
@@ -367,7 +397,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                             }
                             if ui
                                 .small_button(icons::CROSSHAIR)
-                                .on_hover_text("Centrar cámara (F)")
+                                .on_hover_text(&cam_center_tip)
                                 .clicked()
                             {
                                 app.camera.frame_project(&app.studio.project);

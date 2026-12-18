@@ -1,4 +1,4 @@
-use crate::shared::components::{drag_commit, DragCommit};
+use crate::shared::components::{DragCommit, drag_commit};
 use crate::shared::theme::{ACCENT_AMBER, ACCENT_BLUE, BG_ELEVATED, BORDER_SUBTLE, TEXT_MUTED};
 use crate::shared::types::{Interpolation, StudioMode};
 use crate::ui::app::VoxelStudioApp;
@@ -10,6 +10,43 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
     if app.mode != StudioMode::Animation {
         return;
     }
+    let no_clip_lbl = app.studio.i18n.t("timeline.no_clip").to_string();
+    let new_clip_tip = app.studio.i18n.t("timeline.new_clip_tip").to_string();
+    let dup_clip_tip = app.studio.i18n.t("timeline.dup_clip_tip").to_string();
+    let del_clip_tip = app.studio.i18n.t("timeline.del_clip_tip").to_string();
+    let goto_zero_tip = app.studio.i18n.t("timeline.goto_zero_tip").to_string();
+    let play_pause_tip = app.studio.i18n.t("timeline.play_pause_tip").to_string();
+    let stop_tip = app.studio.i18n.t("timeline.stop_tip").to_string();
+    let loop_tip = app.studio.i18n.t("timeline.loop_tip").to_string();
+    let duration_tip = app.studio.i18n.t("timeline.duration_tip").to_string();
+    let fps_lbl = app.studio.i18n.t("timeline.fps").to_string();
+    let key_btn_lbl = app.studio.i18n.t("timeline.key_btn").to_string();
+    let key_tip = app.studio.i18n.t("timeline.key_tip").to_string();
+    let auto_btn_lbl = app.studio.i18n.t("timeline.auto_btn").to_string();
+    let auto_tip = app.studio.i18n.t("timeline.auto_tip").to_string();
+    let del_kf_tip = app.studio.i18n.t("timeline.del_kf_tip").to_string();
+    let default_interp_lbl = app.anim.default_interp.label(&app.studio.i18n).to_string();
+    let interp_labels = [
+        (
+            Interpolation::EaseInOut,
+            Interpolation::EaseInOut.label(&app.studio.i18n).to_string(),
+        ),
+        (
+            Interpolation::Linear,
+            Interpolation::Linear.label(&app.studio.i18n).to_string(),
+        ),
+        (
+            Interpolation::Step,
+            Interpolation::Step.label(&app.studio.i18n).to_string(),
+        ),
+    ];
+    let next_clip_n = (app.studio.project.animations.len() + 1).to_string();
+    let default_clip_name = app
+        .studio
+        .i18n
+        .tf("timeline.default_clip_name", &[("n", &next_clip_n)]);
+    let copy_suffix_tmpl = app.studio.i18n.t("timeline.copy_suffix").to_string();
+
     egui::TopBottomPanel::bottom("timeline_panel")
         .resizable(true)
         .default_height(215.0)
@@ -33,7 +70,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     .project
                     .active_animation()
                     .map(|c| c.name.clone())
-                    .unwrap_or_else(|| "Sin clip".to_string());
+                    .unwrap_or_else(|| no_clip_lbl.clone());
                 egui::ComboBox::from_id_salt("clip_selector")
                     .selected_text(format!("{} {}", icons::FILM_STRIP, curr_clip_name))
                     .width(155.0)
@@ -52,14 +89,14 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
 
                 if ui
                     .small_button(icons::PLUS)
-                    .on_hover_text("Nuevo clip de animación")
+                    .on_hover_text(&new_clip_tip)
                     .clicked()
                 {
                     new_clip = true;
                 }
                 if ui
                     .small_button(icons::COPY)
-                    .on_hover_text("Duplicar clip")
+                    .on_hover_text(&dup_clip_tip)
                     .clicked()
                 {
                     dup_clip = true;
@@ -67,7 +104,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                 if app.studio.project.animations.len() > 1
                     && ui
                         .small_button(icons::TRASH)
-                        .on_hover_text("Eliminar clip")
+                        .on_hover_text(&del_clip_tip)
                         .clicked()
                 {
                     del_clip = true;
@@ -77,7 +114,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
 
                 if ui
                     .button(icons::SKIP_BACK)
-                    .on_hover_text("Ir al frame 0")
+                    .on_hover_text(&goto_zero_tip)
                     .clicked()
                 {
                     app.anim.stop();
@@ -93,14 +130,10 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     } else {
                         Color32::from_rgb(52, 104, 196)
                     });
-                if ui
-                    .add(play_btn)
-                    .on_hover_text("Reproducir / Pausa (Espacio)")
-                    .clicked()
-                {
+                if ui.add(play_btn).on_hover_text(&play_pause_tip).clicked() {
                     app.anim.toggle_play();
                 }
-                if ui.button(icons::STOP).on_hover_text("Detener").clicked() {
+                if ui.button(icons::STOP).on_hover_text(&stop_tip).clicked() {
                     app.anim.stop();
                 }
 
@@ -115,7 +148,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     let before_loop = clip.looping;
                     let loop_response = ui
                         .toggle_value(&mut clip.looping, icons::REPEAT)
-                        .on_hover_text("Bucle (Loop)");
+                        .on_hover_text(&loop_tip);
                     if loop_response.changed() {
                         loop_edit = DragCommit {
                             changed: true,
@@ -137,7 +170,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     let mut dur_i = clip.duration as i32;
                     let duration_response = ui
                         .add(egui::DragValue::new(&mut dur_i).range(4..=600).speed(1))
-                        .on_hover_text("Duración total en frames");
+                        .on_hover_text(&duration_tip);
                     if duration_response.changed() {
                         clip.duration = dur_i.max(4) as u32;
                         clip_changed = true;
@@ -147,7 +180,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         duration_pair = Some((before_duration, clip.duration));
                     }
 
-                    ui.label(RichText::new("FPS:").small().color(TEXT_MUTED));
+                    ui.label(RichText::new(&fps_lbl).small().color(TEXT_MUTED));
                     let before_fps = clip.fps;
                     let fps_response = ui.add(
                         egui::DragValue::new(&mut clip.fps)
@@ -166,8 +199,8 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                 ui.separator();
 
                 if ui
-                    .button(format!("{} Key (I)", icons::DIAMOND))
-                    .on_hover_text("Insertar/actualizar keyframe de la parte activa")
+                    .button(format!("{} {key_btn_lbl}", icons::DIAMOND))
+                    .on_hover_text(&key_tip)
                     .clicked()
                 {
                     if app.anim.insert_active_keyframe(&mut app.studio) {
@@ -176,7 +209,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                 }
 
                 let auto_btn = egui::Button::new(
-                    RichText::new(format!("{} Auto", icons::RECORD))
+                    RichText::new(format!("{} {auto_btn_lbl}", icons::RECORD))
                         .small()
                         .color(if app.anim.auto_key {
                             Color32::WHITE
@@ -189,17 +222,13 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                 } else {
                     BG_ELEVATED
                 });
-                if ui
-                    .add(auto_btn)
-                    .on_hover_text("Auto-Key: guarda keyframe automáticamente al editar pose")
-                    .clicked()
-                {
+                if ui.add(auto_btn).on_hover_text(&auto_tip).clicked() {
                     app.anim.auto_key = !app.anim.auto_key;
                 }
 
                 if ui
                     .small_button(icons::TRASH)
-                    .on_hover_text("Borrar keyframe en este frame (Supr)")
+                    .on_hover_text(&del_kf_tip)
                     .clicked()
                 {
                     if app.anim.delete_active_keyframe(&mut app.studio) {
@@ -208,19 +237,15 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                 }
 
                 egui::ComboBox::from_id_salt("interp_combo")
-                    .selected_text(app.anim.default_interp.label())
+                    .selected_text(&default_interp_lbl)
                     .width(74.0)
                     .show_ui(ui, |ui| {
-                        for interp in [
-                            Interpolation::EaseInOut,
-                            Interpolation::Linear,
-                            Interpolation::Step,
-                        ] {
+                        for (interp, lbl) in &interp_labels {
                             if ui
-                                .selectable_label(app.anim.default_interp == interp, interp.label())
+                                .selectable_label(app.anim.default_interp == *interp, lbl)
                                 .clicked()
                             {
-                                app.anim.default_interp = interp;
+                                app.anim.default_interp = *interp;
                                 let frame = app.anim.current_frame_u32();
                                 if let Some(pid) = app.studio.project.active_part().map(|p| p.id) {
                                     if let Some(clip) = app.studio.project.active_animation_mut() {
@@ -230,9 +255,9 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                             .find(|track| track.part_id == pid)
                                         {
                                             if let Some(key) = track.keyframe_at_mut(frame) {
-                                                if key.interp != interp {
+                                                if key.interp != *interp {
                                                     interp_previous = Some(key.interp);
-                                                    key.interp = interp;
+                                                    key.interp = *interp;
                                                     clip_changed = true;
                                                 }
                                             }
@@ -292,7 +317,11 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     let current = app.anim.default_interp;
                     if let Some(part_id) = part_id {
                         if app.studio.gesture_is_idle() {
-                            if let Some(key) = app.studio.project.animations.get_mut(clip_index)
+                            if let Some(key) = app
+                                .studio
+                                .project
+                                .animations
+                                .get_mut(clip_index)
                                 .and_then(|clip| {
                                     clip.tracks
                                         .iter_mut()
@@ -303,7 +332,11 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                                 key.interp = previous;
                             }
                             app.studio.begin_gesture_named("interp");
-                            if let Some(key) = app.studio.project.animations.get_mut(clip_index)
+                            if let Some(key) = app
+                                .studio
+                                .project
+                                .animations
+                                .get_mut(clip_index)
                                 .and_then(|clip| {
                                     clip.tracks
                                         .iter_mut()
@@ -321,8 +354,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
 
             if new_clip {
                 app.studio.push_undo();
-                let n = app.studio.project.animations.len() + 1;
-                app.studio.project.add_animation(format!("Animación {n}"));
+                app.studio.project.add_animation(default_clip_name);
                 app.anim.stop();
                 clip_changed = true;
             }
@@ -333,7 +365,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     app.studio.project.next_anim_id += 1;
                     let mut copy = src;
                     copy.id = id;
-                    copy.name = format!("{} (copia)", copy.name);
+                    copy.name = copy_suffix_tmpl.replace("{name}", &copy.name);
                     app.studio.project.animations.push(copy);
                     app.studio.project.active_anim_idx = app.studio.project.animations.len() - 1;
                     clip_changed = true;

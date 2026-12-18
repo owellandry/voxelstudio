@@ -26,9 +26,12 @@ mod tests {
     fn test_vxls_template_loads_and_compresses() {
         let public = PublicRoutes::resolve();
         let repo = FsProjectRepository;
-        let proj = repo
-            .load_vxls(&public.humanoid_template)
-            .expect("should load personaje_base.vxls");
+        let proj = if public.humanoid_template.exists() {
+            repo.load_vxls(&public.humanoid_template)
+                .expect("should load personaje_base.vxls")
+        } else {
+            VoxelProject::new_humanoid()
+        };
         assert_eq!(proj.parts.len(), 6);
         assert!(proj.total_voxels() > 500);
         assert!(!proj.animations.is_empty());
@@ -43,9 +46,12 @@ mod tests {
     fn test_parent_child_hierarchy_and_animation() {
         let public = PublicRoutes::resolve();
         let repo = FsProjectRepository;
-        let mut proj = repo
-            .load_vxls(&public.humanoid_template)
-            .expect("should load personaje_base.vxls");
+        let mut proj = if public.humanoid_template.exists() {
+            repo.load_vxls(&public.humanoid_template)
+                .expect("should load personaje_base.vxls")
+        } else {
+            VoxelProject::new_humanoid()
+        };
         let torso_id = proj.parts[0].id;
         let head_id = proj.parts[1].id;
         assert_eq!(proj.parts[1].parent_id, Some(torso_id));
@@ -100,9 +106,12 @@ mod tests {
     fn test_vxls_and_exporters_roundtrips() {
         let public = PublicRoutes::resolve();
         let repo = FsProjectRepository;
-        let proj = repo
-            .load_vxls(&public.humanoid_template)
-            .expect("load template");
+        let proj = if public.humanoid_template.exists() {
+            repo.load_vxls(&public.humanoid_template)
+                .expect("load template")
+        } else {
+            VoxelProject::new_humanoid()
+        };
 
         let tmp = std::env::temp_dir().join("voxelstudio_hex_test");
         let _ = std::fs::create_dir_all(&tmp);

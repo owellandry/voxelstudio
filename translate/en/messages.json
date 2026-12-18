@@ -1,0 +1,43 @@
+{
+  "status": {
+    "ready_blank": "Free voxel canvas ready. Add cubes from the grid.",
+    "undo_applied": "Undo applied",
+    "redo_applied": "Redo applied",
+    "template_imported": "Template loaded: {path}",
+    "template_humanoid": "T-Pose humanoid template created",
+    "template_blank": "Free voxel canvas created. Add cubes from the grid.",
+    "template_prop": "New 16x16x16 object created",
+    "opened": "Opened: {path}",
+    "saved_vxst": "Saved JSON (.vxst): {path}",
+    "saved_vxls": "Saved compressed: {path}",
+    "exported_obj": "Exported OBJ+MTL: {path}",
+    "exported_ply": "Exported PLY: {path}",
+    "exported_vox": "Exported .vox: {path}",
+    "part_locked": "The active part is locked",
+    "part_added": "New free voxel layer added",
+    "part_duplicated": "Part duplicated",
+    "part_removed": "Part deleted",
+    "part_selected": "Selected part: {name}",
+    "color_picked": "Color #{color} picked",
+    "volume_too_small": "Volume cannot be smaller than existing voxels",
+    "shift_out_of_bounds": "Shift does not fit within maximum part size",
+    "hierarchy_updated": "Hierarchy updated",
+    "auto_expanded": "Drawing area automatically expanded",
+    "global_limit_reached": "Global project limit of {max} voxels reached",
+    "box_limit_exceeded": "Box exceeds the maximum of {max} cubes per operation",
+    "box_global_limit": "Box would exceed the global limit of {max} voxels",
+    "mode_modeling": "Modeling Mode (Ctrl+1)",
+    "mode_rig": "Rig Mode: select parts and adjust hierarchy & pivots (Ctrl+2)",
+    "mode_animation": "Animation Mode (Ctrl+3) — Space: Play/Pause",
+    "keyframe_saved": "Keyframe saved: {part} @ frame {frame}",
+    "keyframe_removed": "Keyframe removed @ frame {frame}",
+    "language_changed": "Language changed to: {lang}",
+    "translations_reloaded": "Translations reloaded ({lang})",
+    "language_created": "Language pack created in translate/{code}/"
+  },
+  "error": {
+    "unsupported_ext": "Unsupported extension: .{ext}",
+    "lang_invalid_code": "Enter a valid language code (letters, numbers, '-' or '_')",
+    "lang_exists": "Language '{code}' already exists in translate/"
+  }
+}

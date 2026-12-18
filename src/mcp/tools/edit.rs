@@ -1,10 +1,12 @@
 use super::helpers::{
-    expand_mirror, ok, opt_array3, opt_box, opt_coordinates, opt_i64, opt_mirror,
-    opt_string, opt_u64, opt_u8, part_summary, project_summary, resolve_part_index, ToolResult,
+    ToolResult, expand_mirror, ok, opt_array3, opt_box, opt_color_arg, opt_coordinates, opt_i64,
+    opt_mirror, opt_string, opt_u64, part_summary, project_summary, resolve_part_index,
 };
 use crate::application::studio_service::StudioService;
+use crate::domain::entities::voxel::MAX_PROJECT_VOXELS;
 use crate::domain::services::sculpt_ops::{
     MAX_BOX_VOXELS, MAX_BRUSH_RADIUS, apply_box, apply_brush, apply_flood_fill,
+    estimate_box_voxels,
 };
 use crate::shared::types::VoxelCoord;
 use serde_json::{Map, Value, json};
@@ -16,13 +18,25 @@ fn coords_from_args(
 ) -> Result<HashSet<VoxelCoord>, String> {
     let mut set = HashSet::new();
     if let Some(list) = coordinates {
+        if list.len() > MAX_BOX_VOXELS as usize {
+            return Err(format!(
+                "Too many coordinates: {} (max {MAX_BOX_VOXELS})",
+                list.len()
+            ));
+        }
         set.extend(list.iter().copied());
     }
     if let Some((min, max)) = box_arg {
         let (lo0, hi0) = (min[0].min(max[0]), max[0].max(min[0]));
         let (lo1, hi1) = (min[1].min(max[1]), max[1].max(min[1]));
         let (lo2, hi2) = (min[2].min(max[2]), max[2].max(min[2]));
-        let volume = i64::from(hi0 - lo0 + 1) * i64::from(hi1 - lo1 + 1) * i64::from(hi2 - lo2 + 1);
+        let dx = i64::from(hi0) - i64::from(lo0) + 1;
+        let dy = i64::from(hi1) - i64::from(lo1) + 1;
+        let dz = i64::from(hi2) - i64::from(lo2) + 1;
+        let volume = dx
+            .checked_mul(dy)
+            .and_then(|v| v.checked_mul(dz))
+            .unwrap_or(i64::MAX);
         if volume > MAX_BOX_VOXELS {
             return Err(format!(
                 "Box too large: {volume} voxels (max {MAX_BOX_VOXELS})"
@@ -31,6 +45,11 @@ fn coords_from_args(
         for x in lo0..=hi0 {
             for y in lo1..=hi1 {
                 for z in lo2..=hi2 {
+                    if set.len() >= MAX_BOX_VOXELS as usize {
+                        return Err(format!(
+                            "Edit exceeds maximum of {MAX_BOX_VOXELS} voxels"
+                        ));
+                    }
                     set.insert([x, y, z]);
                 }
             }
@@ -72,13 +91,20 @@ enum EditPlan {
 }
 
 pub fn tool_edit(service: &mut StudioService, args: &Map<String, Value>) -> ToolResult {
+    execute_edit(service, args, true)
+}
+
+pub(crate) fn execute_edit(
+    service: &mut StudioService,
+    args: &Map<String, Value>,
+    manage_undo: bool,
+) -> ToolResult {
     let operation = super::helpers::req_string(args, "operation")?.to_ascii_lowercase();
     let part_name = opt_string(args, "part")?;
     let part_id = opt_u64(args, "part_id")?;
     let mirror = opt_mirror(args)?;
     let coordinates = opt_coordinates(args)?;
     let box_arg = opt_box(args)?;
-    let color = opt_u8(args, "color")?;
     let center = opt_array3(args, "center")?;
     let radius = opt_i64(args, "radius")?.unwrap_or(1);
     let mode = opt_string(args, "mode")?
@@ -93,6 +119,8 @@ pub fn tool_edit(service: &mut StudioService, args: &Map<String, Value>) -> Tool
             service.project.parts[idx].name
         ));
     }
+
+    let color = opt_color_arg(&mut service.project, args, "color")?;
 
     let plan = match operation.as_str() {
         "set" | "paint" | "clear" => {
@@ -125,6 +153,17 @@ pub fn tool_edit(service: &mut StudioService, args: &Map<String, Value>) -> Tool
         "box" => {
             let (min, max) = box_arg.ok_or_else(|| "'box' requires a 'box' object".to_string())?;
             let color = color.unwrap_or(1);
+            if color != 0 {
+                let est = estimate_box_voxels(min, max, mirror);
+                if est <= 0 || est > MAX_BOX_VOXELS {
+                    return Err(format!("Box exceeds maximum of {MAX_BOX_VOXELS} voxels"));
+                }
+                if !service.project.can_add_voxels(est as usize) {
+                    return Err(format!(
+                        "Box would exceed global project limit of {MAX_PROJECT_VOXELS} voxels"
+                    ));
+                }
+            }
             EditPlan::Box { min, max, color }
         }
         "brush" => {
@@ -144,12 +183,17 @@ pub fn tool_edit(service: &mut StudioService, args: &Map<String, Value>) -> Tool
                     }
                     (color, true)
                 }
-                _ => {
+                "add" => {
                     let color = color.unwrap_or(1);
                     if color == 0 {
                         return Err("'add' brush requires a color between 1 and 255".to_string());
                     }
                     (color, false)
+                }
+                other => {
+                    return Err(format!(
+                        "Unknown brush mode '{other}'. Use 'add', 'paint', or 'erase'"
+                    ));
                 }
             };
             EditPlan::Brush {
@@ -162,9 +206,14 @@ pub fn tool_edit(service: &mut StudioService, args: &Map<String, Value>) -> Tool
         other => return Err(format!("Unknown operation: {other}")),
     };
 
-    service.push_undo();
+    if manage_undo {
+        service.push_undo();
+    }
+    let remaining_budget = service.project.remaining_voxel_budget();
     let Some(part) = service.project.parts.get_mut(idx) else {
-        service.rollback_undo();
+        if manage_undo {
+            service.rollback_undo();
+        }
         return Err("Part disappeared".to_string());
     };
 
@@ -177,7 +226,17 @@ pub fn tool_edit(service: &mut StudioService, args: &Map<String, Value>) -> Tool
             expand_mirror(&mut coords, part.size, mirror);
             match mode {
                 EditMode::Set => {
-                    let changed = crate::domain::services::generators::apply_coords(part, &coords, color);
+                    let new_voxels = coords.iter().filter(|p| !part.voxels.contains_key(*p)).count();
+                    if new_voxels > remaining_budget {
+                        if manage_undo {
+                            service.rollback_undo();
+                        }
+                        return Err(format!(
+                            "Operation would exceed global project limit of {MAX_PROJECT_VOXELS} voxels"
+                        ));
+                    }
+                    let changed =
+                        crate::domain::services::generators::apply_coords(part, &coords, color);
                     (
                         format!("Set {} voxels in '{}'", coords.len(), part.name),
                         changed,
@@ -254,7 +313,9 @@ pub fn tool_edit(service: &mut StudioService, args: &Map<String, Value>) -> Tool
     };
 
     if !changed {
-        service.rollback_undo();
+        if manage_undo {
+            service.rollback_undo();
+        }
         return Err("Operation did not change any voxels".to_string());
     }
     let part = service.project.parts[idx].clone();

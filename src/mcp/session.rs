@@ -88,56 +88,7 @@ impl McpSession {
         let Some(value) = value else {
             return Err("Falta el parámetro 'color'".to_string());
         };
-
-        if let Some(index) = value.as_u64() {
-            if index > 255 {
-                return Err("Índice de color fuera de rango (0..=255)".to_string());
-            }
-            return Ok(index as u8);
-        }
-
-        let raw = value
-            .as_str()
-            .ok_or_else(|| "'color' debe ser un índice o una cadena '#rrggbb'".to_string())?
-            .trim();
-        let lower = raw.to_ascii_lowercase();
-        if lower == "none" || lower == "erase" || lower == "transparent" || lower == "0" {
-            return Ok(0);
-        }
-        if let Ok(index) = lower.parse::<u8>() {
-            return Ok(index);
-        }
-
-        let hex = raw.strip_prefix('#').unwrap_or(raw);
-        if hex.len() != 6 && hex.len() != 8 {
-            return Err(format!(
-                "Color hex inválido: '{raw}' (usa #rrggbb o #rrggbbaa)"
-            ));
-        }
-        let r = u8::from_str_radix(&hex[0..2], 16).map_err(|_| "Color hex inválido".to_string())?;
-        let g = u8::from_str_radix(&hex[2..4], 16).map_err(|_| "Color hex inválido".to_string())?;
-        let b = u8::from_str_radix(&hex[4..6], 16).map_err(|_| "Color hex inválido".to_string())?;
-        let a = if hex.len() == 8 {
-            u8::from_str_radix(&hex[6..8], 16).map_err(|_| "Color hex inválido".to_string())?
-        } else {
-            255
-        };
-        let rgba = [r, g, b, a];
-
-        // Reutiliza el índice si el color ya existe en la paleta.
-        for (i, entry) in self.project().palette.iter().enumerate().skip(1) {
-            if *entry == rgba {
-                return Ok(i as u8);
-            }
-        }
-        // Si no, registra el color en el primer hueco libre.
-        for (i, entry) in self.project_mut().palette.iter_mut().enumerate().skip(1) {
-            if *entry == [0, 0, 0, 0] {
-                *entry = rgba;
-                return Ok(i as u8);
-            }
-        }
-        Err("La paleta está llena (255 colores)".to_string())
+        crate::mcp::tools::helpers::resolve_color_value(&mut self.service.project, value)
     }
 
     /// Deshace la última mutación fallida sin dejar rastro en `redo`.

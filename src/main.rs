@@ -21,7 +21,7 @@ fn main() -> eframe::Result<()> {
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(boot.window_title)
+            .with_title(boot.window_title.clone())
             .with_inner_size(boot.initial_size)
             .with_min_inner_size(boot.min_size),
         depth_buffer: boot.depth_bits,

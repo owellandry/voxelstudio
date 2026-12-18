@@ -80,7 +80,11 @@ impl AnimationService {
         studio.push_undo();
         if let Some(clip) = studio.project.active_animation_mut() {
             clip.set_part_keyframe(part.id, frame, off, rot, interp);
-            studio.status_msg = format!("Keyframe guardado: {} @ frame {}", part.name, frame);
+            let frame_str = frame.to_string();
+            studio.status_msg = studio.i18n.tf(
+                "status.keyframe_saved",
+                &[("part", &part.name), ("frame", &frame_str)],
+            );
             true
         } else {
             studio.cancel_undo();
@@ -99,7 +103,10 @@ impl AnimationService {
             .active_animation_mut()
             .is_some_and(|c| c.remove_part_keyframe(part_id, frame));
         if removed {
-            studio.status_msg = format!("Keyframe eliminado @ frame {frame}");
+            let frame_str = frame.to_string();
+            studio.status_msg = studio
+                .i18n
+                .tf("status.keyframe_removed", &[("frame", &frame_str)]);
             true
         } else {
             studio.cancel_undo();

@@ -139,10 +139,10 @@ fn vertex_ao(part: &VoxelPart, base: VoxelCoord, u: [i32; 3], v: [i32; 3]) -> f3
 }
 
 pub fn build_part_mesh(part: &VoxelPart, palette: &[[u8; 4]]) -> PartMesh {
-    let mut vertices = Vec::with_capacity(part.voxels.len() * 12);
-    let mut indices = Vec::with_capacity(part.voxels.len() * 18);
+    let mut vertices = Vec::with_capacity((part.voxels.len().saturating_mul(8)).min(1_000_000));
+    let mut indices = Vec::with_capacity((part.voxels.len().saturating_mul(12)).min(1_500_000));
 
-    for (&[x, y, z], &color_idx) in &part.voxels {
+    'voxels: for (&[x, y, z], &color_idx) in &part.voxels {
         if color_idx == 0 {
             continue;
         }
@@ -162,6 +162,9 @@ pub fn build_part_mesh(part: &VoxelPart, palette: &[[u8; 4]]) -> PartMesh {
             let neighbor = [x + n[0], y + n[1], z + n[2]];
             if part.get(neighbor) != 0 {
                 continue;
+            }
+            if vertices.len() + 4 > u32::MAX as usize || indices.len() + 6 > i32::MAX as usize {
+                break 'voxels;
             }
 
             let normal_f = [n[0] as f32, n[1] as f32, n[2] as f32];

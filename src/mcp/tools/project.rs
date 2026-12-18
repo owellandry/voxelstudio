@@ -1,6 +1,6 @@
 use super::helpers::{
     MAX_READ_VOXELS, ToolResult, ok, opt_bool, opt_i64, opt_string, opt_u64, part_summary,
-    project_summary,
+    project_summary, resolve_color_value,
 };
 use crate::application::studio_service::StudioService;
 use crate::domain::entities::voxel::VOXEL_SIZES_CM;
@@ -28,12 +28,69 @@ pub fn tool_create_project(service: &mut StudioService, args: &Map<String, Value
             service.project.name = name.trim().to_string();
         }
     }
+    service.project.can_set_voxel_size_cm(voxel_size_cm)?;
     service.project.set_voxel_size_cm(voxel_size_cm)?;
     let summary = project_summary(&service.project);
     ok(json!({
         "summary": format!("Project created: {}", summary["name"]),
         "project": summary,
     }))
+}
+
+pub fn tool_get_palette(service: &mut StudioService, args: &Map<String, Value>) -> ToolResult {
+    let mut registered = Vec::new();
+    if let Some(list) = args.get("register_colors").and_then(Value::as_array) {
+        for item in list {
+            let idx = resolve_color_value(&mut service.project, item)?;
+            if idx != 0 {
+                let rgba = service.project.color_rgba(idx);
+                registered.push(json!({
+                    "input": item,
+                    "index": idx,
+                    "hex": format!("#{:02X}{:02X}{:02X}", rgba[0], rgba[1], rgba[2]),
+                    "rgba": rgba,
+                }));
+            }
+        }
+    }
+
+    let mut colors = Vec::new();
+    let mut free_slots = 0usize;
+    for idx in 1u8..=255 {
+        let rgba = service.project.palette[idx as usize];
+        if rgba == [0, 0, 0, 0] {
+            free_slots += 1;
+            continue;
+        }
+        colors.push(json!({
+            "index": idx,
+            "hex": format!("#{:02X}{:02X}{:02X}", rgba[0], rgba[1], rgba[2]),
+            "rgba": rgba,
+            "group": palette_group_label(idx),
+        }));
+    }
+
+    ok(json!({
+        "summary": format!("{} palette colors available ({} free slots for #rrggbb hex colors)", colors.len(), free_slots),
+        "color_count": colors.len(),
+        "free_slots": free_slots,
+        "registered": registered,
+        "colors": colors,
+    }))
+}
+
+fn palette_group_label(idx: u8) -> &'static str {
+    match idx {
+        1..=8 => "grayscale_base",
+        9..=16 => "skin_wood_leather",
+        17..=24 => "red_rust_terracotta",
+        25..=32 => "olive_moss_foliage",
+        33..=40 => "blue_slate_denim",
+        41..=48 => "ochre_amber_sand",
+        49..=56 => "neutral_steel_cloth",
+        57..=64 => "purple_neon_accent",
+        _ => "custom",
+    }
 }
 
 pub fn tool_set_voxel_size(service: &mut StudioService, args: &Map<String, Value>) -> ToolResult {

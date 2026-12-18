@@ -1,4 +1,4 @@
-use crate::shared::components::{drag_commit, studio_card, tool_rail_button};
+use crate::shared::components::{studio_card, tool_rail_button};
 use crate::shared::theme::{ACCENT_BLUE, BG_PANEL, BORDER_SUBTLE, TEXT_MUTED};
 use crate::shared::types::{StudioMode, ToolKind};
 use crate::ui::app::VoxelStudioApp;
@@ -9,6 +9,39 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
     if app.mode != StudioMode::Modeling {
         return;
     }
+    let panel_title = app.studio.i18n.t("tools.panel_title").to_string();
+    let brush_title = app.studio.i18n.t("tools.brush_symmetry_title").to_string();
+    let size_label = app.studio.i18n.t("tools.size_label").to_string();
+    let mirror_label = app.studio.i18n.t("tools.mirror_label").to_string();
+    let palette_title = app.studio.i18n.t("tools.palette_title").to_string();
+
+    let tool_specs = [
+        (ToolKind::Add, icons::CUBE, "1"),
+        (ToolKind::Erase, icons::ERASER, "2"),
+        (ToolKind::Paint, icons::PAINT_BRUSH, "3"),
+        (ToolKind::Fill, icons::PAINT_BUCKET, "4"),
+        (ToolKind::BoxAdd, icons::BOUNDING_BOX, "5"),
+        (ToolKind::BoxErase, icons::SELECTION, "6"),
+        (ToolKind::Eyedropper, icons::EYEDROPPER, "7"),
+    ];
+    let tool_tips: Vec<String> = tool_specs
+        .iter()
+        .map(|(t, _, _)| {
+            format!(
+                "{}\n{}",
+                t.label(&app.studio.i18n),
+                t.short_desc(&app.studio.i18n)
+            )
+        })
+        .collect();
+    let active_tool_label = app.studio.tool.label(&app.studio.i18n).to_string();
+    let active_tool_desc = app.studio.tool.short_desc(&app.studio.i18n).to_string();
+    let selected_idx_str = app.studio.selected_color.to_string();
+    let swatch_label = app
+        .studio
+        .i18n
+        .tf("tools.swatch_label", &[("idx", &selected_idx_str)]);
+
     egui::SidePanel::left("tools_panel")
         .default_width(236.0)
         .resizable(false)
@@ -20,25 +53,24 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
         )
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
-                studio_card(ui, icons::PAINT_BRUSH, "Herramientas", |ui| {
-                    let tool_specs = [
-                        (ToolKind::Add, icons::CUBE, "1"),
-                        (ToolKind::Erase, icons::ERASER, "2"),
-                        (ToolKind::Paint, icons::PAINT_BRUSH, "3"),
-                        (ToolKind::Fill, icons::PAINT_BUCKET, "4"),
-                        (ToolKind::BoxAdd, icons::BOUNDING_BOX, "5"),
-                        (ToolKind::BoxErase, icons::SELECTION, "6"),
-                        (ToolKind::Eyedropper, icons::EYEDROPPER, "7"),
-                    ];
-
+                studio_card(ui, icons::PAINT_BRUSH, &panel_title, |ui| {
                     egui::Grid::new("tool_grid")
                         .spacing([6.0, 6.0])
                         .show(ui, |ui| {
                             for (idx, (t, icon, key)) in tool_specs.iter().enumerate() {
-                                let tip = format!("{}\n{}", t.label(), t.short_desc());
-                                if tool_rail_button(ui, icon, key, &tip, app.studio.tool == *t) {
-                                    app.studio.tool = *t;
-                                    app.studio.box_drag_start = None;
+                                if tool_rail_button(
+                                    ui,
+                                    icon,
+                                    key,
+                                    &tool_tips[idx],
+                                    app.studio.tool == *t,
+                                ) {
+                                    if app.studio.tool != *t {
+                                        app.studio.reset_interaction_state();
+                                        app.studio.tool = *t;
+                                    } else {
+                                        app.studio.box_drag_start = None;
+                                    }
                                 }
                                 if (idx + 1) % 4 == 0 {
                                     ui.end_row();
@@ -54,23 +86,19 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
-                                RichText::new(app.studio.tool.label())
+                                RichText::new(&active_tool_label)
                                     .strong()
                                     .small()
                                     .color(ACCENT_BLUE),
                             );
-                            ui.label(
-                                RichText::new(app.studio.tool.short_desc())
-                                    .small()
-                                    .color(TEXT_MUTED),
-                            );
+                            ui.label(RichText::new(&active_tool_desc).small().color(TEXT_MUTED));
                         });
                 });
 
                 ui.add_space(8.0);
 
-                studio_card(ui, icons::SLIDERS, "Pincel y Simetría", |ui| {
-                    ui.label(RichText::new("Tamaño").small().color(TEXT_MUTED));
+                studio_card(ui, icons::SLIDERS, &brush_title, |ui| {
+                    ui.label(RichText::new(&size_label).small().color(TEXT_MUTED));
                     ui.columns(3, |cols| {
                         for (i, (r, lbl)) in [(1, "1×1"), (2, "3×3"), (3, "5×5")].iter().enumerate()
                         {
@@ -85,11 +113,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                     });
 
                     ui.add_space(6.0);
-                    ui.label(
-                        RichText::new("Espejo (Atajos X / Y / Z)")
-                            .small()
-                            .color(TEXT_MUTED),
-                    );
+                    ui.label(RichText::new(&mirror_label).small().color(TEXT_MUTED));
                     ui.columns(3, |cols| {
                         let specs = [
                             (
@@ -128,7 +152,7 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
 
                 ui.add_space(8.0);
 
-                studio_card(ui, icons::PALETTE, "Paleta de Colores", |ui| {
+                studio_card(ui, icons::PALETTE, &palette_title, |ui| {
                     let color_index = app.studio.selected_color as usize;
                     let before_rgba = app.studio.project.color_rgba(app.studio.selected_color);
                     let mut rgba = before_rgba;
@@ -138,25 +162,19 @@ pub fn render(app: &mut VoxelStudioApp, ctx: &egui::Context) {
                         let color_response = ui.color_edit_button_srgba(&mut srgba);
                         if color_response.changed() {
                             rgba = [srgba.r(), srgba.g(), srgba.b(), 255];
+                            if app.studio.gesture_is_idle() {
+                                app.studio.project.palette[color_index] = before_rgba;
+                                app.studio.begin_gesture_named("palette");
+                            }
                             app.studio.project.palette[color_index] = rgba;
                             app.sync_gpu_all();
                         }
-                        let color_edit = drag_commit(&color_response);
-                        if color_edit.started && app.studio.gesture_is_idle() {
-                            app.studio.project.palette[color_index] = before_rgba;
-                            app.studio.begin_gesture_named("palette");
-                            app.studio.project.palette[color_index] = rgba;
-                        }
-                        if color_edit.finished {
+                        if !ui.input(|i| i.pointer.any_down()) && !color_response.changed() {
                             app.studio.end_gesture_named("palette");
                         }
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.label(
-                                RichText::new(format!("Muestra #{}", app.studio.selected_color))
-                                    .strong()
-                                    .small(),
-                            );
+                            ui.label(RichText::new(&swatch_label).strong().small());
                             ui.label(
                                 RichText::new(format!(
                                     "#{:02X}{:02X}{:02X}",

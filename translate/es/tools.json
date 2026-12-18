@@ -1,0 +1,45 @@
+{
+  "tools": {
+    "panel_title": "Herramientas",
+    "brush_symmetry_title": "Pincel y Simetría",
+    "size_label": "Tamaño",
+    "mirror_label": "Espejo (Atajos X / Y / Z)",
+    "palette_title": "Paleta de Colores",
+    "swatch_label": "Muestra #{idx}"
+  },
+  "tool": {
+    "add": {
+      "label": "Añadir (1)",
+      "desc": "Coloca vóxeles sobre la cara apuntada"
+    },
+    "erase": {
+      "label": "Borrar (2)",
+      "desc": "Elimina el vóxel apuntado"
+    },
+    "paint": {
+      "label": "Pintar (3)",
+      "desc": "Cambia el color de vóxeles existentes"
+    },
+    "fill": {
+      "label": "Relleno (4)",
+      "desc": "Rellena vóxeles conectados del mismo color"
+    },
+    "box_add": {
+      "label": "Caja + (5)",
+      "desc": "Arrastra de un punto a otro para crear un bloque 3D"
+    },
+    "box_erase": {
+      "label": "Caja - (6)",
+      "desc": "Arrastra de un punto a otro para borrar un bloque 3D"
+    },
+    "eyedropper": {
+      "label": "Cuentagotas (7)",
+      "desc": "Copia el color del vóxel apuntado"
+    }
+  },
+  "interp": {
+    "linear": "Lineal",
+    "ease_in_out": "Suave",
+    "step": "Paso"
+  }
+}

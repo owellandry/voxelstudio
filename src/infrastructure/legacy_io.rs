@@ -1,5 +1,5 @@
 use crate::domain::entities::animation::AnimationClip;
-use crate::domain::entities::voxel::{VoxelPart, VoxelProject};
+use crate::domain::entities::voxel::{MAX_PART_SIZE, MAX_PROJECT_VOXELS, VoxelPart, VoxelProject};
 use crate::domain::services::mesher::build_part_mesh;
 use glam::{Mat3, Vec3};
 use std::collections::{BTreeSet, HashMap};
@@ -33,6 +33,29 @@ pub fn load_vxst(path: &Path) -> Result<VoxelProject, String> {
         project.active_part_idx = 0;
     } else if project.active_part_idx >= project.parts.len() {
         project.active_part_idx = 0;
+    }
+    let mut total_voxels = 0usize;
+    for part in &mut project.parts {
+        for axis in 0..3 {
+            part.size[axis] = part.size[axis].clamp(1, MAX_PART_SIZE);
+        }
+        let size = part.size;
+        part.voxels.retain(|pos, &mut c| {
+            c != 0
+                && pos[0] >= 0
+                && pos[0] < size[0]
+                && pos[1] >= 0
+                && pos[1] < size[1]
+                && pos[2] >= 0
+                && pos[2] < size[2]
+        });
+        part.clamp_size_to_content();
+        total_voxels = total_voxels.saturating_add(part.voxels.len());
+        if total_voxels > MAX_PROJECT_VOXELS {
+            return Err(format!(
+                "El archivo .vxst supera el límite de {MAX_PROJECT_VOXELS} vóxeles"
+            ));
+        }
     }
     if project.animations.is_empty() {
         project
@@ -471,7 +494,8 @@ fn parse_group_node(chunk: &[u8]) -> Option<(i32, VoxNode)> {
     let node_id = read_i32(chunk, &mut pos)?;
     let _attributes = read_dict(chunk, &mut pos)?;
     let count = read_i32(chunk, &mut pos)?;
-    if count < 0 {
+    let remaining = chunk.len().saturating_sub(pos);
+    if count < 0 || (count as usize) > remaining / 4 {
         return None;
     }
     let mut children = Vec::with_capacity(count as usize);
@@ -486,7 +510,8 @@ fn parse_shape_node(chunk: &[u8]) -> Option<(i32, VoxNode)> {
     let node_id = read_i32(chunk, &mut pos)?;
     let _attributes = read_dict(chunk, &mut pos)?;
     let count = read_i32(chunk, &mut pos)?;
-    if count < 0 {
+    let remaining = chunk.len().saturating_sub(pos);
+    if count < 0 || (count as usize) > remaining / 8 {
         return None;
     }
     let mut models = Vec::with_capacity(count as usize);
@@ -540,7 +565,19 @@ fn apply_vox_scene(parts: &mut Vec<VoxelPart>, nodes: &HashMap<i32, VoxNode>) {
     }
     let mut placed = vec![false; parts.len()];
     let mut copies = Vec::new();
-    place_vox_node(0, [0; 3], parts, nodes, &mut placed, &mut copies, 0);
+    let mut total_voxels: usize = parts.iter().map(|p| p.voxels.len()).sum();
+    let mut instances = 0usize;
+    place_vox_node(
+        0,
+        [0; 3],
+        parts,
+        nodes,
+        &mut placed,
+        &mut copies,
+        &mut instances,
+        &mut total_voxels,
+        0,
+    );
     parts.extend(copies);
     for (index, part) in parts.iter_mut().enumerate() {
         part.id = index as u64 + 1;
@@ -554,9 +591,11 @@ fn place_vox_node(
     nodes: &HashMap<i32, VoxNode>,
     placed: &mut [bool],
     copies: &mut Vec<VoxelPart>,
+    instances: &mut usize,
+    total_voxels: &mut usize,
     depth: u8,
 ) {
-    if depth > 32 {
+    if depth > 32 || *instances >= 4096 {
         return;
     }
     let step = match nodes.get(&node_id) {
@@ -577,15 +616,41 @@ fn place_vox_node(
                 origin[1].saturating_add(translation[1]),
                 origin[2].saturating_add(translation[2]),
             ];
-            place_vox_node(child, next, parts, nodes, placed, copies, depth + 1);
+            place_vox_node(
+                child,
+                next,
+                parts,
+                nodes,
+                placed,
+                copies,
+                instances,
+                total_voxels,
+                depth + 1,
+            );
         }
         VoxStep::Group(children) => {
             for child in children {
-                place_vox_node(child, origin, parts, nodes, placed, copies, depth + 1);
+                if *instances >= 4096 {
+                    break;
+                }
+                place_vox_node(
+                    child,
+                    origin,
+                    parts,
+                    nodes,
+                    placed,
+                    copies,
+                    instances,
+                    total_voxels,
+                    depth + 1,
+                );
             }
         }
         VoxStep::Shape(models) => {
             for model in models {
+                if *instances >= 4096 {
+                    break;
+                }
                 let Some(index) = usize::try_from(model).ok() else {
                     continue;
                 };
@@ -596,7 +661,14 @@ fn place_vox_node(
                 if !placed[index] {
                     parts[index].offset = offset;
                     placed[index] = true;
+                    *instances += 1;
                 } else {
+                    let extra = parts[index].voxels.len();
+                    if total_voxels.saturating_add(extra) > MAX_PROJECT_VOXELS {
+                        continue;
+                    }
+                    *total_voxels += extra;
+                    *instances += 1;
                     let mut copy = parts[index].clone();
                     copy.offset = offset;
                     copies.push(copy);

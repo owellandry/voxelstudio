@@ -6,10 +6,10 @@ use crate::domain::services::raycaster::RaycastHit;
 use crate::infrastructure::gl_renderer::GlVoxelRenderer;
 use crate::routes::KernelBootContext;
 use crate::routes::public::TemplateId;
-use crate::shared::theme::{self, BORDER_SUBTLE, TEXT_MUTED};
+use crate::shared::theme::{self, ACCENT_BLUE, BG_ELEVATED, BORDER_SUBTLE, TEXT_MUTED};
 use crate::shared::types::{StudioMode, ToolKind};
 use crate::ui::{outliner_panel, timeline_panel, tools_panel, top_bar, viewport_view};
-use eframe::egui::{self, Color32, RichText, Stroke};
+use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke};
 use glam::{Mat4, Vec3};
 use std::sync::{Arc, Mutex};
 
@@ -159,6 +159,11 @@ pub struct VoxelStudioApp {
     pub show_part_bounds: bool,
     pub focus_active_part: bool,
     pub hover_hit: Option<RaycastHit>,
+    pub settings_open: bool,
+    pub new_lang_code: String,
+    pub new_lang_name: String,
+    pub new_lang_base: String,
+    pub settings_feedback: Option<(bool, String)>,
     oem102_was_down: bool,
     unsaved_prompt: Option<UnsavedAction>,
     allow_close: bool,
@@ -203,6 +208,7 @@ impl VoxelStudioApp {
             },
         }));
 
+        let initial_base = studio.i18n.current_lang.clone();
         let mut app = Self {
             studio,
             anim: AnimationService::default(),
@@ -214,6 +220,11 @@ impl VoxelStudioApp {
             show_part_bounds: false,
             focus_active_part: false,
             hover_hit: None,
+            settings_open: false,
+            new_lang_code: String::new(),
+            new_lang_name: String::new(),
+            new_lang_base: initial_base,
+            settings_feedback: None,
             oem102_was_down: false,
             unsaved_prompt: None,
             allow_close: false,
@@ -231,43 +242,70 @@ impl VoxelStudioApp {
     }
 
     pub fn sync_gpu_part(&mut self, part_id: u64) {
-        if let Ok(mut gpu) = self.shared_gpu.lock() {
-            gpu.project_snapshot = self.studio.project.clone();
-            if let Some(r) = gpu.renderer.as_mut() {
-                r.mark_part_dirty(part_id);
-            }
+        let mut gpu = self
+            .shared_gpu
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        gpu.project_snapshot = self.studio.project.clone();
+        if let Some(r) = gpu.renderer.as_mut() {
+            r.mark_part_dirty(part_id);
         }
     }
 
     pub fn sync_gpu_all(&mut self) {
-        if let Ok(mut gpu) = self.shared_gpu.lock() {
-            gpu.project_snapshot = self.studio.project.clone();
-            if let Some(r) = gpu.renderer.as_mut() {
-                r.mark_all_dirty();
-            }
+        let mut gpu = self
+            .shared_gpu
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        gpu.project_snapshot = self.studio.project.clone();
+        if let Some(r) = gpu.renderer.as_mut() {
+            r.mark_all_dirty();
         }
     }
 
     pub fn sync_gpu_transforms_and_anim(&mut self) {
-        if let Ok(mut gpu) = self.shared_gpu.lock() {
-            for (dst, src) in gpu
-                .project_snapshot
-                .parts
-                .iter_mut()
-                .zip(self.studio.project.parts.iter())
-            {
-                dst.parent_id = src.parent_id;
-                dst.visible = src.visible;
-                dst.offset = src.offset;
-                dst.pivot = src.pivot;
-                dst.rotation_deg = src.rotation_deg;
-                dst.size = src.size;
-            }
-            gpu.project_snapshot.active_part_idx = self.studio.project.active_part_idx;
-            gpu.project_snapshot.animations = self.studio.project.animations.clone();
-            gpu.project_snapshot.active_anim_idx = self.studio.project.active_anim_idx;
-            gpu.project_snapshot.voxel_size_cm = self.studio.project.voxel_size_cm;
+        let mut gpu = self
+            .shared_gpu
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for (dst, src) in gpu
+            .project_snapshot
+            .parts
+            .iter_mut()
+            .zip(self.studio.project.parts.iter())
+        {
+            dst.parent_id = src.parent_id;
+            dst.visible = src.visible;
+            dst.offset = src.offset;
+            dst.pivot = src.pivot;
+            dst.rotation_deg = src.rotation_deg;
+            dst.size = src.size;
         }
+        gpu.project_snapshot.active_part_idx = self.studio.project.active_part_idx;
+        gpu.project_snapshot.animations = self.studio.project.animations.clone();
+        gpu.project_snapshot.active_anim_idx = self.studio.project.active_anim_idx;
+        gpu.project_snapshot.voxel_size_cm = self.studio.project.voxel_size_cm;
+    }
+
+    pub fn change_language(&mut self, code: &str) {
+        if self.studio.i18n.set_language(code) {
+            let lang_label = self.studio.i18n.current_language_label();
+            self.studio.status_msg = self
+                .studio
+                .i18n
+                .tf("status.language_changed", &[("lang", &lang_label)]);
+        }
+    }
+
+    pub fn reload_translations(&mut self) {
+        self.studio.i18n.reload();
+        let lang_label = self.studio.i18n.current_language_label();
+        let msg = self
+            .studio
+            .i18n
+            .tf("status.translations_reloaded", &[("lang", &lang_label)]);
+        self.studio.status_msg = msg.clone();
+        self.settings_feedback = Some((true, msg));
     }
 
     pub fn undo(&mut self) {
@@ -311,8 +349,8 @@ impl VoxelStudioApp {
     }
 
     pub fn open_project_dialog(&mut self) {
-        let mut dlg =
-            rfd::FileDialog::new().add_filter("VoxelStudio / Voxel", &["vxls", "vxst", "vox"]);
+        let filter_label = self.studio.i18n.t("file.filter_all").to_string();
+        let mut dlg = rfd::FileDialog::new().add_filter(&filter_label, &["vxls", "vxst", "vox"]);
         if self.studio.public_routes.templates_dir.exists() {
             dlg = dlg.set_directory(&self.studio.public_routes.templates_dir);
         }
@@ -339,24 +377,29 @@ impl VoxelStudioApp {
             if let Err(e) = self.studio.save_project(&path) {
                 self.studio.status_msg = e;
             }
-        } else if let Some(path) = rfd::FileDialog::new()
-            .add_filter("VoxelStudio Comprimido", &["vxls"])
-            .add_filter("VoxelStudio JSON", &["vxst"])
-            .set_file_name(&format!(
-                "{}.vxls",
-                self.studio.public_routes.default_export_name
-            ))
-            .save_file()
-        {
-            if let Err(e) = self.studio.save_project(&path) {
-                self.studio.status_msg = e;
+        } else {
+            let vxls_label = self.studio.i18n.t("file.filter_vxls").to_string();
+            let vxst_label = self.studio.i18n.t("file.filter_vxst").to_string();
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter(&vxls_label, &["vxls"])
+                .add_filter(&vxst_label, &["vxst"])
+                .set_file_name(&format!(
+                    "{}.vxls",
+                    self.studio.public_routes.default_export_name
+                ))
+                .save_file()
+            {
+                if let Err(e) = self.studio.save_project(&path) {
+                    self.studio.status_msg = e;
+                }
             }
         }
     }
 
     pub fn export_obj_dialog(&mut self) {
+        let label = self.studio.i18n.t("file.filter_obj").to_string();
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Wavefront OBJ", &["obj"])
+            .add_filter(&label, &["obj"])
             .set_file_name(&format!(
                 "{}.obj",
                 self.studio.public_routes.default_export_name
@@ -370,8 +413,9 @@ impl VoxelStudioApp {
     }
 
     pub fn export_ply_dialog(&mut self) {
+        let label = self.studio.i18n.t("file.filter_ply").to_string();
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Stanford PLY", &["ply"])
+            .add_filter(&label, &["ply"])
             .set_file_name(&format!(
                 "{}.ply",
                 self.studio.public_routes.default_export_name
@@ -385,8 +429,9 @@ impl VoxelStudioApp {
     }
 
     pub fn export_vox_dialog(&mut self) {
+        let label = self.studio.i18n.t("file.filter_vox").to_string();
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter("MagicaVoxel", &["vox"])
+            .add_filter(&label, &["vox"])
             .set_file_name(&format!(
                 "{}.vox",
                 self.studio.public_routes.default_export_name
@@ -401,31 +446,37 @@ impl VoxelStudioApp {
 
     pub fn switch_to_modeling(&mut self) {
         if self.mode != StudioMode::Modeling {
+            self.studio.reset_interaction_state();
             self.mode = StudioMode::Modeling;
             self.anim.playing = false;
-            self.studio.status_msg = "Modo Modelado (Ctrl+1)".to_string();
+            self.studio.status_msg = self.studio.i18n.t("status.mode_modeling").to_string();
         }
     }
 
     pub fn switch_to_rig(&mut self) {
         if self.mode != StudioMode::Rig {
+            self.studio.reset_interaction_state();
             self.mode = StudioMode::Rig;
             self.anim.playing = false;
             self.anim.last_tick = None;
             self.show_part_bounds = true;
-            self.studio.status_msg =
-                "Modo Rig: selecciona partes y ajusta jerarquía y pivotes (Ctrl+2)".to_string();
+            self.studio.status_msg = self.studio.i18n.t("status.mode_rig").to_string();
         }
     }
 
     pub fn switch_to_animation(&mut self) {
         if self.mode != StudioMode::Animation {
+            self.studio.reset_interaction_state();
             self.mode = StudioMode::Animation;
             if self.studio.project.animations.is_empty() {
-                self.studio.project.add_animation("Animación 1");
+                let default_clip_name = self
+                    .studio
+                    .i18n
+                    .tf("timeline.default_clip_name", &[("n", "1")]);
+                self.studio.project.add_animation(default_clip_name);
                 self.sync_gpu_transforms_and_anim();
             }
-            self.studio.status_msg = "Modo Animación (Ctrl+3) — Espacio: Play/Pausa".to_string();
+            self.studio.status_msg = self.studio.i18n.t("status.mode_animation").to_string();
         }
     }
 
@@ -483,6 +534,9 @@ impl VoxelStudioApp {
             return;
         }
 
+        let mut next_tool: Option<ToolKind> = None;
+        let mut do_undo = false;
+        let mut do_redo = false;
         let mut toggle_play = false;
         let mut insert_kf = false;
         let mut delete_kf = false;
@@ -491,26 +545,26 @@ impl VoxelStudioApp {
         ctx.input(|i| {
             if i.modifiers.ctrl && i.key_pressed(egui::Key::Z) {
                 if i.modifiers.shift {
-                    self.redo();
+                    do_redo = true;
                 } else {
-                    self.undo();
+                    do_undo = true;
                 }
             } else if i.modifiers.ctrl && i.key_pressed(egui::Key::Y) {
-                self.redo();
+                do_redo = true;
             } else if !i.modifiers.ctrl && i.key_pressed(egui::Key::Num1) {
-                self.studio.tool = ToolKind::Add;
+                next_tool = Some(ToolKind::Add);
             } else if !i.modifiers.ctrl && i.key_pressed(egui::Key::Num2) {
-                self.studio.tool = ToolKind::Erase;
+                next_tool = Some(ToolKind::Erase);
             } else if !i.modifiers.ctrl && i.key_pressed(egui::Key::Num3) {
-                self.studio.tool = ToolKind::Paint;
+                next_tool = Some(ToolKind::Paint);
             } else if !i.modifiers.ctrl && i.key_pressed(egui::Key::Num4) {
-                self.studio.tool = ToolKind::Fill;
+                next_tool = Some(ToolKind::Fill);
             } else if !i.modifiers.ctrl && i.key_pressed(egui::Key::Num5) {
-                self.studio.tool = ToolKind::BoxAdd;
+                next_tool = Some(ToolKind::BoxAdd);
             } else if !i.modifiers.ctrl && i.key_pressed(egui::Key::Num6) {
-                self.studio.tool = ToolKind::BoxErase;
+                next_tool = Some(ToolKind::BoxErase);
             } else if !i.modifiers.ctrl && i.key_pressed(egui::Key::Num7) {
-                self.studio.tool = ToolKind::Eyedropper;
+                next_tool = Some(ToolKind::Eyedropper);
             } else if i.key_pressed(egui::Key::X) {
                 self.studio.mirror.x = !self.studio.mirror.x;
             } else if i.key_pressed(egui::Key::Y) {
@@ -536,6 +590,17 @@ impl VoxelStudioApp {
             }
         });
 
+        if do_undo {
+            self.undo();
+        } else if do_redo {
+            self.redo();
+        }
+        if let Some(tool) = next_tool {
+            if self.studio.tool != tool {
+                self.studio.reset_interaction_state();
+                self.studio.tool = tool;
+            }
+        }
         if toggle_play {
             self.anim.toggle_play();
         }
@@ -601,18 +666,16 @@ impl VoxelStudioApp {
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let hints = match self.mode {
-                            StudioMode::Modeling => {
-                                "Clic: Editar  |  1–7: Herramientas  |  Ctrl+2: Rig  |  Ctrl+3: Animación"
-                            }
-                            StudioMode::Rig => {
-                                "Clic: Elegir Parte  |  Ajusta Padre y Pivote  |  Ctrl+1: Modelado  |  Ctrl+3: Animación"
-                            }
-                            StudioMode::Animation => {
-                                "Clic: Elegir Parte  |  Espacio: Play  |  I: Keyframe  |  Ctrl+1: Modelado  |  Ctrl+2: Rig"
-                            }
+                        let hint_key = match self.mode {
+                            StudioMode::Modeling => "bottombar.hint_modeling",
+                            StudioMode::Rig => "bottombar.hint_rig",
+                            StudioMode::Animation => "bottombar.hint_animation",
                         };
-                        ui.label(RichText::new(hints).small().color(TEXT_MUTED));
+                        ui.label(
+                            RichText::new(self.studio.i18n.t(hint_key))
+                                .small()
+                                .color(TEXT_MUTED),
+                        );
                     });
                 });
             });
@@ -634,16 +697,18 @@ impl eframe::App for VoxelStudioApp {
         timeline_panel::render(self, ctx);
         viewport_view::render(self, ctx);
         self.show_unsaved_prompt(ctx);
+        self.show_settings_modal(ctx);
     }
 }
 
 impl VoxelStudioApp {
     fn sync_window_title(&self, ctx: &egui::Context) {
-        let marker = if self.studio.dirty { "*" } else { "" };
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
-            "VoxelStudio — {}{marker}",
-            self.studio.project.name
-        )));
+        let dirty = if self.studio.dirty { "*" } else { "" };
+        let title = self.studio.i18n.tf(
+            "app.window_title_project",
+            &[("name", &self.studio.project.name), ("dirty", dirty)],
+        );
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
     }
 
     fn handle_close_request(&mut self, ctx: &egui::Context) {
@@ -661,19 +726,25 @@ impl VoxelStudioApp {
         let mut save = false;
         let mut discard = false;
         let mut cancel = false;
+        let title = self.studio.i18n.t("dialog.unsaved_title").to_string();
+        let body = self.studio.i18n.t("dialog.unsaved_body").to_string();
+        let save_lbl = self.studio.i18n.t("dialog.save").to_string();
+        let discard_lbl = self.studio.i18n.t("dialog.discard").to_string();
+        let cancel_lbl = self.studio.i18n.t("dialog.cancel").to_string();
+
         egui::Modal::new(egui::Id::new("unsaved_changes")).show(ctx, |ui| {
             ui.set_width(340.0);
-            ui.heading("Cambios sin guardar");
-            ui.label("Este proyecto tiene cambios que todavía no se han guardado.");
+            ui.heading(&title);
+            ui.label(&body);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button("Guardar").clicked() {
+                if ui.button(&save_lbl).clicked() {
                     save = true;
                 }
-                if ui.button("No guardar").clicked() {
+                if ui.button(&discard_lbl).clicked() {
                     discard = true;
                 }
-                if ui.button("Cancelar").clicked() {
+                if ui.button(&cancel_lbl).clicked() {
                     cancel = true;
                 }
             });
@@ -689,6 +760,215 @@ impl VoxelStudioApp {
         }
     }
 
+    fn show_settings_modal(&mut self, ctx: &egui::Context) {
+        if !self.settings_open {
+            return;
+        }
+
+        let mut close_modal = false;
+        let mut selected_lang: Option<String> = None;
+        let mut reload_clicked = false;
+        let mut create_lang_clicked = false;
+
+        let title = self.studio.i18n.t("settings.title").to_string();
+        let lang_section = self.studio.i18n.t("settings.language_section").to_string();
+        let active_lang_lbl = self.studio.i18n.t("settings.active_language").to_string();
+        let translate_folder_lbl = self.studio.i18n.t("settings.translate_folder").to_string();
+        let reload_lbl = self.studio.i18n.t("settings.reload_btn").to_string();
+        let add_section = self
+            .studio
+            .i18n
+            .t("settings.add_language_section")
+            .to_string();
+        let new_code_lbl = self.studio.i18n.t("settings.new_code_label").to_string();
+        let new_name_lbl = self.studio.i18n.t("settings.new_name_label").to_string();
+        let base_lang_lbl = self.studio.i18n.t("settings.base_lang_label").to_string();
+        let create_btn_lbl = self.studio.i18n.t("settings.create_lang_btn").to_string();
+        let add_help = self.studio.i18n.t("settings.add_help").to_string();
+        let viewport_section = self
+            .studio
+            .i18n
+            .t("settings.viewport_section")
+            .to_string();
+        let grid_lbl = self.studio.i18n.t("view.grid").to_string();
+        let axes_lbl = self.studio.i18n.t("view.axes").to_string();
+        let edges_lbl = self.studio.i18n.t("view.voxel_edges").to_string();
+        let bounds_lbl = self.studio.i18n.t("view.part_bounds").to_string();
+        let focus_lbl = self.studio.i18n.t("view.focus_active").to_string();
+        let close_lbl = self.studio.i18n.t("dialog.close").to_string();
+
+        let current_lang = self.studio.i18n.current_lang.clone();
+        let current_lang_label = self.studio.i18n.current_language_label();
+        let languages = self.studio.i18n.languages.clone();
+        let translate_path = self.studio.i18n.translate_dir.display().to_string();
+
+        egui::Modal::new(egui::Id::new("studio_settings_modal")).show(ctx, |ui| {
+            ui.set_width(430.0);
+            ui.heading(&title);
+            ui.add_space(6.0);
+
+            egui::Frame::NONE
+                .fill(BG_ELEVATED)
+                .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+                .corner_radius(CornerRadius::same(7))
+                .inner_margin(egui::Margin::same(10))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(&lang_section).strong().color(ACCENT_BLUE));
+                    ui.add_space(4.0);
+
+                    ui.horizontal(|ui| {
+                        ui.label(&active_lang_lbl);
+                        egui::ComboBox::from_id_salt("settings_lang_combo")
+                            .selected_text(&current_lang_label)
+                            .width(210.0)
+                            .show_ui(ui, |ui| {
+                                for lang in &languages {
+                                    let label = format!("{} ({})", lang.native_name, lang.code);
+                                    if ui
+                                        .selectable_label(lang.code == current_lang, label)
+                                        .clicked()
+                                    {
+                                        selected_lang = Some(lang.code.clone());
+                                    }
+                                }
+                            });
+                    });
+
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(&translate_folder_lbl).small().color(TEXT_MUTED));
+                        ui.label(RichText::new(&translate_path).small());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button(&reload_lbl).clicked() {
+                                reload_clicked = true;
+                            }
+                        });
+                    });
+                });
+
+            ui.add_space(8.0);
+
+            egui::Frame::NONE
+                .fill(BG_ELEVATED)
+                .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+                .corner_radius(CornerRadius::same(7))
+                .inner_margin(egui::Margin::same(10))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(&add_section).strong().color(ACCENT_BLUE));
+                    ui.label(RichText::new(&add_help).small().color(TEXT_MUTED));
+                    ui.add_space(6.0);
+
+                    egui::Grid::new("add_lang_grid")
+                        .num_columns(2)
+                        .spacing([8.0, 6.0])
+                        .show(ui, |ui| {
+                            ui.label(&new_code_lbl);
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.new_lang_code)
+                                    .desired_width(170.0),
+                            );
+                            ui.end_row();
+
+                            ui.label(&new_name_lbl);
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.new_lang_name)
+                                    .desired_width(170.0),
+                            );
+                            ui.end_row();
+
+                            ui.label(&base_lang_lbl);
+                            egui::ComboBox::from_id_salt("settings_base_lang_combo")
+                                .selected_text(&self.new_lang_base)
+                                .width(170.0)
+                                .show_ui(ui, |ui| {
+                                    for lang in &languages {
+                                        let label = format!("{} ({})", lang.native_name, lang.code);
+                                        ui.selectable_value(
+                                            &mut self.new_lang_base,
+                                            lang.code.clone(),
+                                            label,
+                                        );
+                                    }
+                                });
+                            ui.end_row();
+                        });
+
+                    ui.add_space(6.0);
+                    if ui.button(&create_btn_lbl).clicked() {
+                        create_lang_clicked = true;
+                    }
+                    if let Some((ok, msg)) = &self.settings_feedback {
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(msg).small().color(if *ok {
+                            Color32::from_rgb(110, 214, 138)
+                        } else {
+                            Color32::from_rgb(240, 102, 102)
+                        }));
+                    }
+                });
+
+            ui.add_space(8.0);
+
+            egui::Frame::NONE
+                .fill(BG_ELEVATED)
+                .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
+                .corner_radius(CornerRadius::same(7))
+                .inner_margin(egui::Margin::same(10))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(&viewport_section).strong().color(ACCENT_BLUE));
+                    ui.add_space(4.0);
+                    ui.checkbox(&mut self.show_grid, &grid_lbl);
+                    ui.checkbox(&mut self.show_axes, &axes_lbl);
+                    ui.checkbox(&mut self.show_voxel_edges, &edges_lbl);
+                    ui.checkbox(&mut self.show_part_bounds, &bounds_lbl);
+                    ui.checkbox(&mut self.focus_active_part, &focus_lbl);
+                });
+
+            ui.add_space(10.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button(&close_lbl).clicked() {
+                    close_modal = true;
+                }
+            });
+        });
+
+        if let Some(code) = selected_lang {
+            self.change_language(&code);
+            let lang_label = self.studio.i18n.current_language_label();
+            let msg = self
+                .studio
+                .i18n
+                .tf("status.language_changed", &[("lang", &lang_label)]);
+            self.settings_feedback = Some((true, msg));
+        }
+        if reload_clicked {
+            self.reload_translations();
+        }
+        if create_lang_clicked {
+            let code = self.new_lang_code.clone();
+            let name = self.new_lang_name.clone();
+            let base = self.new_lang_base.clone();
+            match self.studio.i18n.create_language(&code, &name, &base) {
+                Ok(created_code) => {
+                    let msg = self
+                        .studio
+                        .i18n
+                        .tf("status.language_created", &[("code", &created_code)]);
+                    self.studio.status_msg = msg.clone();
+                    self.settings_feedback = Some((true, msg));
+                    self.new_lang_code.clear();
+                    self.new_lang_name.clear();
+                }
+                Err(err) => {
+                    self.settings_feedback = Some((false, err));
+                }
+            }
+        }
+        if close_modal {
+            self.settings_open = false;
+        }
+    }
+
     fn save_current_or_ask(&mut self) -> bool {
         if let Some(path) = self.studio.current_file.clone() {
             return match self.studio.save_project(&path) {
@@ -699,8 +979,9 @@ impl VoxelStudioApp {
                 }
             };
         }
+        let vxls_label = self.studio.i18n.t("file.filter_vxls").to_string();
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("VoxelStudio Comprimido", &["vxls"])
+            .add_filter(&vxls_label, &["vxls"])
             .set_file_name(&format!(
                 "{}.vxls",
                 self.studio.public_routes.default_export_name

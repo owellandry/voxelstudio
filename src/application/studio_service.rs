@@ -1,10 +1,12 @@
-use crate::domain::entities::voxel::VoxelProject;
+use crate::domain::entities::voxel::{MAX_PROJECT_VOXELS, VoxelProject};
 use crate::domain::ports::project_repository::ProjectRepositoryPort;
 use crate::domain::services::raycaster::RaycastHit;
 use crate::domain::services::sculpt_ops::{
-    MAX_BOX_VOXELS, apply_box, apply_brush, apply_flood_fill, estimate_box_voxels, mirrored_coords,
+    MAX_BOX_VOXELS, apply_box, apply_brush, apply_brush_collect, apply_flood_fill,
+    estimate_box_voxels,
 };
 use crate::routes::public::{PublicRoutes, TemplateId};
+use crate::shared::i18n::I18n;
 use crate::shared::types::{MirrorAxes, ToolKind, VoxelCoord};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -28,6 +30,7 @@ pub struct StudioService {
     pub stroke_active: bool,
     pub stroke_touched: HashSet<VoxelCoord>,
     pub status_msg: String,
+    pub i18n: I18n,
     pub public_routes: PublicRoutes,
     gesture_before: Option<VoxelProject>,
     gesture_owner: Option<&'static str>,
@@ -38,7 +41,8 @@ pub struct StudioService {
 impl StudioService {
     pub fn new(public_routes: PublicRoutes, repo: Box<dyn ProjectRepositoryPort>) -> Self {
         let project = VoxelProject::new_blank_scene();
-        let status_msg = "Lienzo voxel libre listo. Añade cubos desde la grilla.".to_string();
+        let i18n = I18n::load();
+        let status_msg = i18n.t("status.ready_blank").to_string();
 
         Self {
             project,
@@ -54,6 +58,7 @@ impl StudioService {
             stroke_active: false,
             stroke_touched: HashSet::new(),
             status_msg,
+            i18n,
             public_routes,
             gesture_before: None,
             gesture_owner: None,
@@ -62,9 +67,21 @@ impl StudioService {
         }
     }
 
+    fn max_undo_entries(&self) -> usize {
+        let total = self.project.total_voxels();
+        if total > 500_000 {
+            10
+        } else if total > 100_000 {
+            25
+        } else {
+            60
+        }
+    }
+
     pub fn push_undo(&mut self) {
         self.undo_stack.push(self.project.clone());
-        if self.undo_stack.len() > 60 {
+        let cap = self.max_undo_entries();
+        while self.undo_stack.len() > cap {
             self.undo_stack.remove(0);
         }
         self.pending_cancel = Some(PendingCancel {
@@ -126,14 +143,28 @@ impl StudioService {
         true
     }
 
+    pub fn reset_interaction_state(&mut self) {
+        self.end_gesture_named("stroke");
+        self.box_drag_start = None;
+        self.stroke_active = false;
+        self.stroke_touched.clear();
+    }
+
     pub fn undo(&mut self) -> bool {
         self.gesture_before = None;
         self.gesture_owner = None;
         self.pending_cancel = None;
+        self.box_drag_start = None;
+        self.stroke_active = false;
+        self.stroke_touched.clear();
         if let Some(prev) = self.undo_stack.pop() {
             self.redo_stack.push(self.project.clone());
+            let cap = self.max_undo_entries();
+            while self.redo_stack.len() > cap {
+                self.redo_stack.remove(0);
+            }
             self.project = prev;
-            self.status_msg = "Deshacer aplicado".to_string();
+            self.status_msg = self.i18n.t("status.undo_applied").to_string();
             true
         } else {
             false
@@ -144,10 +175,17 @@ impl StudioService {
         self.gesture_before = None;
         self.gesture_owner = None;
         self.pending_cancel = None;
+        self.box_drag_start = None;
+        self.stroke_active = false;
+        self.stroke_touched.clear();
         if let Some(next) = self.redo_stack.pop() {
             self.undo_stack.push(self.project.clone());
+            let cap = self.max_undo_entries();
+            while self.undo_stack.len() > cap {
+                self.undo_stack.remove(0);
+            }
             self.project = next;
-            self.status_msg = "Rehacer aplicado".to_string();
+            self.status_msg = self.i18n.t("status.redo_applied").to_string();
             true
         } else {
             false
@@ -172,31 +210,25 @@ impl StudioService {
     pub fn load_template(&mut self, id: TemplateId) -> Result<(), String> {
         match id {
             TemplateId::HumanoidVxls => {
-                let p = self.repo.load_vxls(&self.public_routes.humanoid_template)?;
-                self.replace_project(
-                    p,
-                    None,
-                    format!(
-                        "Plantilla importada: {}",
-                        self.public_routes.humanoid_template.display()
-                    ),
-                );
+                if self.public_routes.humanoid_template.exists() {
+                    let p = self.repo.load_vxls(&self.public_routes.humanoid_template)?;
+                    let path_str = self.public_routes.humanoid_template.display().to_string();
+                    let msg = self.i18n.tf("status.template_imported", &[("path", &path_str)]);
+                    self.replace_project(p, None, msg);
+                } else {
+                    let msg = self.i18n.t("status.template_humanoid").to_string();
+                    self.replace_project(VoxelProject::new_humanoid(), None, msg);
+                }
                 Ok(())
             }
             TemplateId::BlankScene => {
-                self.replace_project(
-                    VoxelProject::new_blank_scene(),
-                    None,
-                    "Lienzo voxel libre creado. Añade cubos desde la grilla.".to_string(),
-                );
+                let msg = self.i18n.t("status.template_blank").to_string();
+                self.replace_project(VoxelProject::new_blank_scene(), None, msg);
                 Ok(())
             }
             TemplateId::SmallProp => {
-                self.replace_project(
-                    VoxelProject::new_prop(),
-                    None,
-                    "Nuevo objeto 16x16x16 creado".to_string(),
-                );
+                let msg = self.i18n.t("status.template_prop").to_string();
+                self.replace_project(VoxelProject::new_prop(), None, msg);
                 Ok(())
             }
         }
@@ -212,14 +244,16 @@ impl StudioService {
             "vxls" => self.repo.load_vxls(path)?,
             "vxst" => self.repo.load_vxst(path)?,
             "vox" => self.repo.import_vox(path)?,
-            _ => return Err(format!("Extensión no soportada: .{ext}")),
+            _ => return Err(self.i18n.tf("error.unsupported_ext", &[("ext", &ext)])),
         };
         let file = if ext == "vxls" || ext == "vxst" {
             Some(path.to_path_buf())
         } else {
             None
         };
-        self.replace_project(proj, file, format!("Abierto: {}", path.display()));
+        let path_str = path.display().to_string();
+        let msg = self.i18n.tf("status.opened", &[("path", &path_str)]);
+        self.replace_project(proj, file, msg);
         Ok(())
     }
 
@@ -229,32 +263,37 @@ impl StudioService {
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
+        let path_str = path.display().to_string();
         if ext == "vxst" {
             self.repo.save_vxst(path, &self.project)?;
+            self.status_msg = self.i18n.tf("status.saved_vxst", &[("path", &path_str)]);
         } else {
             self.repo.save_vxls(path, &self.project)?;
+            self.status_msg = self.i18n.tf("status.saved_vxls", &[("path", &path_str)]);
         }
         self.current_file = Some(path.to_path_buf());
         self.dirty = false;
-        self.status_msg = format!("Guardado comprimido: {}", path.display());
         Ok(())
     }
 
     pub fn export_obj_mtl(&mut self, path: &Path) -> Result<(), String> {
         self.repo.export_obj_mtl(path, &self.project)?;
-        self.status_msg = format!("Exportado OBJ+MTL: {}", path.display());
+        let path_str = path.display().to_string();
+        self.status_msg = self.i18n.tf("status.exported_obj", &[("path", &path_str)]);
         Ok(())
     }
 
     pub fn export_ply(&mut self, path: &Path) -> Result<(), String> {
         self.repo.export_ply(path, &self.project)?;
-        self.status_msg = format!("Exportado PLY: {}", path.display());
+        let path_str = path.display().to_string();
+        self.status_msg = self.i18n.tf("status.exported_ply", &[("path", &path_str)]);
         Ok(())
     }
 
     pub fn export_vox(&mut self, path: &Path) -> Result<(), String> {
         self.repo.export_vox(path, &self.project)?;
-        self.status_msg = format!("Exportado .vox: {}", path.display());
+        let path_str = path.display().to_string();
+        self.status_msg = self.i18n.tf("status.exported_vox", &[("path", &path_str)]);
         Ok(())
     }
 
@@ -267,7 +306,11 @@ impl StudioService {
         let selected_color = self.selected_color;
         let mirror = self.mirror;
 
-        let part = self.project.active_part_mut()?;
+        let remaining_budget = self.project.remaining_voxel_budget();
+        let active_idx = self.project.active_part_idx;
+        let Some(part) = self.project.parts.get_mut(active_idx) else {
+            return None;
+        };
         if part.locked {
             return None;
         }
@@ -277,19 +320,40 @@ impl StudioService {
                 if !hit.hit_floor && self.stroke_touched.contains(&hit.hit_voxel) {
                     return None;
                 }
+                let r = (brush_size - 1).clamp(0, 63);
+                let max_brush_add = ((2 * r + 1) as usize).pow(3) * 8;
+                if remaining_budget == 0 || (remaining_budget < max_brush_add && r > 1) {
+                    let max_str = MAX_PROJECT_VOXELS.to_string();
+                    self.status_msg = self
+                        .i18n
+                        .tf("status.global_limit_reached", &[("max", &max_str)]);
+                    return None;
+                }
                 let target = hit.place_voxel;
                 let before_size = part.size;
-                let before = mirrored_coords(target, part.size, mirror);
-                if apply_brush(part, target, selected_color, brush_size, false, mirror) {
-                    if part.size != before_size {
-                        self.stroke_touched.clear();
-                        self.status_msg = "Área de dibujo ampliada automáticamente".to_string();
-                    } else {
-                        for c in before {
-                            self.stroke_touched.insert(c);
-                        }
+                let (changed, shift, touched) =
+                    apply_brush_collect(part, target, selected_color, brush_size, false, mirror);
+                if changed {
+                    let part_id = part.id;
+                    let expanded = part.size != before_size;
+                    if shift != [0; 3] && !self.stroke_touched.is_empty() {
+                        self.stroke_touched = self
+                            .stroke_touched
+                            .iter()
+                            .filter_map(|&p| {
+                                Some([
+                                    p[0].checked_add(shift[0])?,
+                                    p[1].checked_add(shift[1])?,
+                                    p[2].checked_add(shift[2])?,
+                                ])
+                            })
+                            .collect();
                     }
-                    return Some(part.id);
+                    self.stroke_touched.extend(touched);
+                    if expanded {
+                        self.status_msg = self.i18n.t("status.auto_expanded").to_string();
+                    }
+                    return Some(part_id);
                 }
                 None
             }
@@ -340,8 +404,17 @@ impl StudioService {
         if add {
             let estimate = estimate_box_voxels(start, end, mirror);
             if estimate <= 0 || estimate > MAX_BOX_VOXELS {
-                self.status_msg =
-                    format!("La caja supera el máximo de {MAX_BOX_VOXELS} cubos por operación");
+                let max_str = MAX_BOX_VOXELS.to_string();
+                self.status_msg = self
+                    .i18n
+                    .tf("status.box_limit_exceeded", &[("max", &max_str)]);
+                return None;
+            }
+            if !self.project.can_add_voxels(estimate as usize) {
+                let max_str = MAX_PROJECT_VOXELS.to_string();
+                self.status_msg = self
+                    .i18n
+                    .tf("status.box_global_limit", &[("max", &max_str)]);
                 return None;
             }
         }
@@ -352,10 +425,11 @@ impl StudioService {
         };
         let before_size = part.size;
         if !part.locked && apply_box(part, start, end, color, mirror) {
+            let part_id = part.id;
             if part.size != before_size {
-                self.status_msg = "Área de dibujo ampliada automáticamente".to_string();
+                self.status_msg = self.i18n.t("status.auto_expanded").to_string();
             }
-            Some(part.id)
+            Some(part_id)
         } else {
             self.rollback_undo();
             None

@@ -1,0 +1,43 @@
+{
+  "status": {
+    "ready_blank": "Lienzo voxel libre listo. Añade cubos desde la grilla.",
+    "undo_applied": "Deshacer aplicado",
+    "redo_applied": "Rehacer aplicado",
+    "template_imported": "Plantilla importada: {path}",
+    "template_humanoid": "Plantilla humanoide T-Pose creada",
+    "template_blank": "Lienzo voxel libre creado. Añade cubos desde la grilla.",
+    "template_prop": "Nuevo objeto 16x16x16 creado",
+    "opened": "Abierto: {path}",
+    "saved_vxst": "Guardado JSON (.vxst): {path}",
+    "saved_vxls": "Guardado comprimido: {path}",
+    "exported_obj": "Exportado OBJ+MTL: {path}",
+    "exported_ply": "Exportado PLY: {path}",
+    "exported_vox": "Exportado .vox: {path}",
+    "part_locked": "La parte activa está bloqueada",
+    "part_added": "Nueva capa voxel libre añadida",
+    "part_duplicated": "Parte duplicada",
+    "part_removed": "Parte eliminada",
+    "part_selected": "Parte seleccionada: {name}",
+    "color_picked": "Color #{color} capturado",
+    "volume_too_small": "El volumen no puede ser menor que los vóxeles existentes",
+    "shift_out_of_bounds": "El desplazamiento no cabe en el tamaño máximo",
+    "hierarchy_updated": "Jerarquía actualizada",
+    "auto_expanded": "Área de dibujo ampliada automáticamente",
+    "global_limit_reached": "Límite global de {max} vóxeles en el proyecto alcanzado",
+    "box_limit_exceeded": "La caja supera el máximo de {max} cubos por operación",
+    "box_global_limit": "La caja superaría el límite global de {max} vóxeles",
+    "mode_modeling": "Modo Modelado (Ctrl+1)",
+    "mode_rig": "Modo Rig: selecciona partes y ajusta jerarquía y pivotes (Ctrl+2)",
+    "mode_animation": "Modo Animación (Ctrl+3) — Espacio: Play/Pausa",
+    "keyframe_saved": "Keyframe guardado: {part} @ frame {frame}",
+    "keyframe_removed": "Keyframe eliminado @ frame {frame}",
+    "language_changed": "Idioma cambiado a: {lang}",
+    "translations_reloaded": "Traducciones recargadas ({lang})",
+    "language_created": "Paquete de idioma creado en translate/{code}/"
+  },
+  "error": {
+    "unsupported_ext": "Extensión no soportada: .{ext}",
+    "lang_invalid_code": "Ingresa un código de idioma válido (letras, números, '-' o '_')",
+    "lang_exists": "El idioma '{code}' ya existe en translate/"
+  }
+}

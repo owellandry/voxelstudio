@@ -89,7 +89,7 @@ pub fn raycast_part(
     world_dir: Vec3,
     allow_floor: bool,
 ) -> Option<RaycastHit> {
-    if !part.visible {
+    if !part.visible || part.size.iter().any(|&s| s <= 0) {
         return None;
     }
 
@@ -180,7 +180,11 @@ pub fn raycast_part(
 
         let mut normal = entry_normal;
         let mut t_curr = t_start;
-        let max_steps = (part.size[0] + part.size[1] + part.size[2] + 8) as usize;
+        let max_steps = part.size[0]
+            .saturating_add(part.size[1])
+            .saturating_add(part.size[2])
+            .saturating_add(8)
+            .max(0) as usize;
 
         for _ in 0..max_steps {
             if !part.in_bounds([ix, iy, iz]) || t_curr > t_exit + 1e-3 {

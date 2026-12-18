@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashMap;
 
 pub const MAX_PART_SIZE: i32 = i16::MAX as i32 + 1;
+pub const MAX_PROJECT_VOXELS: usize = 4_000_000;
 pub const VOXEL_SIZES_CM: [f32; 3] = [0.25, 0.5, 1.0];
 
 fn default_next_anim_id() -> u64 {
@@ -150,7 +151,13 @@ impl VoxelPart {
         if shift != [0; 3] {
             let mut shifted_voxels = HashMap::with_capacity(self.voxels.len());
             for (&[x, y, z], &color) in &self.voxels {
-                shifted_voxels.insert([x + shift[0], y + shift[1], z + shift[2]], color);
+                let nx = x.checked_add(shift[0])?;
+                let ny = y.checked_add(shift[1])?;
+                let nz = z.checked_add(shift[2])?;
+                if nx < 0 || ny < 0 || nz < 0 || nx >= MAX_PART_SIZE || ny >= MAX_PART_SIZE || nz >= MAX_PART_SIZE {
+                    return None;
+                }
+                shifted_voxels.insert([nx, ny, nz], color);
             }
             self.voxels = shifted_voxels;
             for axis in 0..3 {
@@ -178,6 +185,9 @@ impl VoxelPart {
     }
 
     pub fn fill_box(&mut self, min: VoxelCoord, max: VoxelCoord, color: u8) {
+        if self.size.iter().any(|&s| s <= 0) {
+            return;
+        }
         let x0 = min[0].min(max[0]).max(0);
         let y0 = min[1].min(max[1]).max(0);
         let z0 = min[2].min(max[2]).max(0);
@@ -284,8 +294,14 @@ impl VoxelPart {
             .keys()
             .copied()
             .filter(|&[x, y, z]| {
-                dirs.iter()
-                    .all(|&[dx, dy, dz]| self.get([x + dx, y + dy, z + dz]) != 0)
+                dirs.iter().all(|&[dx, dy, dz]| {
+                    let (Some(nx), Some(ny), Some(nz)) =
+                        (x.checked_add(dx), y.checked_add(dy), z.checked_add(dz))
+                    else {
+                        return false;
+                    };
+                    self.get([nx, ny, nz]) != 0
+                })
             })
             .collect();
         for p in interior {
@@ -418,7 +434,7 @@ impl VoxelProject {
             } else {
                 let mut color_counts: HashMap<VoxelCoord, HashMap<u8, usize>> = HashMap::new();
                 for (&[x, y, z], &color) in &part.voxels {
-                    let target = [x / factor, y / factor, z / factor];
+                    let target = [x.div_euclid(factor), y.div_euclid(factor), z.div_euclid(factor)];
                     *color_counts
                         .entry(target)
                         .or_default()
@@ -811,6 +827,14 @@ impl VoxelProject {
         self.parts.iter().map(|p| p.voxels.len()).sum()
     }
 
+    pub fn remaining_voxel_budget(&self) -> usize {
+        MAX_PROJECT_VOXELS.saturating_sub(self.total_voxels())
+    }
+
+    pub fn can_add_voxels(&self, extra: usize) -> bool {
+        self.total_voxels().saturating_add(extra) <= MAX_PROJECT_VOXELS
+    }
+
     pub fn scene_bounds_cm(&self) -> Option<(Vec3, Vec3)> {
         let mut min = Vec3::splat(f32::MAX);
         let mut max = Vec3::splat(f32::MIN);
@@ -872,6 +896,90 @@ impl VoxelProject {
             palette,
             next_part_id: 2,
             animations: vec![AnimationClip::new(1, "Animación 1")],
+            active_anim_idx: 0,
+            next_anim_id: 2,
+        }
+    }
+
+    pub fn new_humanoid() -> Self {
+        use crate::domain::entities::animation::PartKeyframe;
+        use crate::shared::types::Interpolation;
+
+        let palette = Self::default_palette();
+
+        let mut torso = VoxelPart::new(1, "Torso", [10, 12, 6]);
+        torso.pivot = [5.0, 0.0, 3.0];
+        torso.offset = [0.0, 12.0, 0.0];
+        torso.fill_box([1, 0, 1], [8, 11, 4], 35);
+        torso.fill_box([1, 0, 1], [8, 1, 4], 14);
+
+        let mut head = VoxelPart::new(2, "Cabeza", [8, 8, 8]);
+        head.parent_id = Some(1);
+        head.pivot = [4.0, 0.0, 4.0];
+        head.offset = [0.0, 12.0, 0.0];
+        head.fill_box([0, 0, 0], [7, 7, 7], 10);
+        head.fill_box([0, 6, 0], [7, 7, 7], 14);
+        head.fill_box([0, 3, 0], [7, 6, 1], 14);
+        head.set([2, 3, 7], 7);
+        head.set([5, 3, 7], 7);
+
+        let mut arm_l = VoxelPart::new(3, "Brazo Izq", [11, 4, 4]);
+        arm_l.parent_id = Some(1);
+        arm_l.pivot = [0.0, 2.0, 2.0];
+        arm_l.offset = [4.0, 10.0, 0.0];
+        arm_l.fill_box([0, 0, 0], [7, 3, 3], 35);
+        arm_l.fill_box([8, 0, 0], [10, 3, 3], 10);
+
+        let mut arm_r = VoxelPart::new(4, "Brazo Der", [11, 4, 4]);
+        arm_r.parent_id = Some(1);
+        arm_r.pivot = [11.0, 2.0, 2.0];
+        arm_r.offset = [-4.0, 10.0, 0.0];
+        arm_r.fill_box([3, 0, 0], [10, 3, 3], 35);
+        arm_r.fill_box([0, 0, 0], [2, 3, 3], 10);
+
+        let mut leg_l = VoxelPart::new(5, "Pierna Izq", [4, 12, 4]);
+        leg_l.parent_id = Some(1);
+        leg_l.pivot = [2.0, 12.0, 2.0];
+        leg_l.offset = [2.0, 0.0, 0.0];
+        leg_l.fill_box([0, 3, 0], [3, 11, 3], 37);
+        leg_l.fill_box([0, 0, 0], [3, 2, 3], 14);
+
+        let mut leg_r = VoxelPart::new(6, "Pierna Der", [4, 12, 4]);
+        leg_r.parent_id = Some(1);
+        leg_r.pivot = [2.0, 12.0, 2.0];
+        leg_r.offset = [-2.0, 0.0, 0.0];
+        leg_r.fill_box([0, 3, 0], [3, 11, 3], 37);
+        leg_r.fill_box([0, 0, 0], [3, 2, 3], 14);
+
+        let mut clip = AnimationClip::new(1, "Idle");
+        clip.duration = 48;
+        clip.track_mut(2).upsert_keyframe(PartKeyframe {
+            frame: 0,
+            offset: [0.0, 12.0, 0.0],
+            rotation_deg: [0.0, 0.0, 0.0],
+            interp: Interpolation::EaseInOut,
+        });
+        clip.track_mut(2).upsert_keyframe(PartKeyframe {
+            frame: 24,
+            offset: [0.0, 12.4, 0.0],
+            rotation_deg: [0.0, 8.0, 0.0],
+            interp: Interpolation::EaseInOut,
+        });
+        clip.track_mut(2).upsert_keyframe(PartKeyframe {
+            frame: 48,
+            offset: [0.0, 12.0, 0.0],
+            rotation_deg: [0.0, 0.0, 0.0],
+            interp: Interpolation::EaseInOut,
+        });
+
+        Self {
+            name: "Humanoide T-Pose".to_string(),
+            voxel_size_cm: default_voxel_size_cm(),
+            parts: vec![torso, head, arm_l, arm_r, leg_l, leg_r],
+            active_part_idx: 0,
+            palette,
+            next_part_id: 7,
+            animations: vec![clip],
             active_anim_idx: 0,
             next_anim_id: 2,
         }

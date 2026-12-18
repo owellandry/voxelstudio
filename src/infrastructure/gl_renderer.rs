@@ -251,6 +251,7 @@ impl GlVoxelRenderer {
             .collect();
         unsafe {
             for id in stale {
+                self.dirty_parts.remove(&id);
                 if let Some(m) = self.part_meshes.remove(&id) {
                     gl.delete_vertex_array(m.vao);
                     gl.delete_buffer(m.vbo);
@@ -269,12 +270,19 @@ impl GlVoxelRenderer {
 
             let mesh = build_part_mesh(part, &project.palette);
             unsafe {
-                let gpu = if let Some(existing) = self.part_meshes.get_mut(&part.id) {
-                    existing
-                } else {
-                    let vao = gl.create_vertex_array().unwrap();
-                    let vbo = gl.create_buffer().unwrap();
-                    let ebo = gl.create_buffer().unwrap();
+                if !self.part_meshes.contains_key(&part.id) {
+                    let Ok(vao) = gl.create_vertex_array() else {
+                        continue;
+                    };
+                    let Ok(vbo) = gl.create_buffer() else {
+                        gl.delete_vertex_array(vao);
+                        continue;
+                    };
+                    let Ok(ebo) = gl.create_buffer() else {
+                        gl.delete_vertex_array(vao);
+                        gl.delete_buffer(vbo);
+                        continue;
+                    };
                     gl.bind_vertex_array(Some(vao));
                     gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
                     gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
@@ -300,7 +308,9 @@ impl GlVoxelRenderer {
                             index_count: 0,
                         },
                     );
-                    self.part_meshes.get_mut(&part.id).unwrap()
+                }
+                let Some(gpu) = self.part_meshes.get_mut(&part.id) else {
+                    continue;
                 };
 
                 gl.bind_vertex_array(Some(gpu.vao));

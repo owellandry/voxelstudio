@@ -1,3 +1,4 @@
+use crate::shared::i18n::I18n;
 use serde::{Deserialize, Serialize};
 
 pub type VoxelCoord = [i32; 3];
@@ -21,28 +22,36 @@ pub enum ToolKind {
 }
 
 impl ToolKind {
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            ToolKind::Add => "Añadir (1)",
-            ToolKind::Erase => "Borrar (2)",
-            ToolKind::Paint => "Pintar (3)",
-            ToolKind::Fill => "Relleno (4)",
-            ToolKind::BoxAdd => "Caja + (5)",
-            ToolKind::BoxErase => "Caja - (6)",
-            ToolKind::Eyedropper => "Cuentagotas (7)",
+            ToolKind::Add => "tool.add.label",
+            ToolKind::Erase => "tool.erase.label",
+            ToolKind::Paint => "tool.paint.label",
+            ToolKind::Fill => "tool.fill.label",
+            ToolKind::BoxAdd => "tool.box_add.label",
+            ToolKind::BoxErase => "tool.box_erase.label",
+            ToolKind::Eyedropper => "tool.eyedropper.label",
         }
     }
 
-    pub fn short_desc(self) -> &'static str {
+    pub fn short_desc_key(self) -> &'static str {
         match self {
-            ToolKind::Add => "Coloca vóxeles sobre la cara apuntada",
-            ToolKind::Erase => "Elimina el vóxel apuntado",
-            ToolKind::Paint => "Cambia el color de vóxeles existentes",
-            ToolKind::Fill => "Rellena vóxeles conectados del mismo color",
-            ToolKind::BoxAdd => "Arrastra de un punto a otro para crear un bloque 3D",
-            ToolKind::BoxErase => "Arrastra de un punto a otro para borrar un bloque 3D",
-            ToolKind::Eyedropper => "Copia el color del vóxel apuntado",
+            ToolKind::Add => "tool.add.desc",
+            ToolKind::Erase => "tool.erase.desc",
+            ToolKind::Paint => "tool.paint.desc",
+            ToolKind::Fill => "tool.fill.desc",
+            ToolKind::BoxAdd => "tool.box_add.desc",
+            ToolKind::BoxErase => "tool.box_erase.desc",
+            ToolKind::Eyedropper => "tool.eyedropper.desc",
         }
+    }
+
+    pub fn label(self, i18n: &I18n) -> &str {
+        i18n.t(self.label_key())
+    }
+
+    pub fn short_desc(self, i18n: &I18n) -> &str {
+        i18n.t(self.short_desc_key())
     }
 }
 
@@ -61,11 +70,15 @@ pub enum Interpolation {
 }
 
 impl Interpolation {
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
-            Interpolation::Linear => "Lineal",
-            Interpolation::EaseInOut => "Suave",
-            Interpolation::Step => "Paso",
+            Interpolation::Linear => "interp.linear",
+            Interpolation::EaseInOut => "interp.ease_in_out",
+            Interpolation::Step => "interp.step",
         }
+    }
+
+    pub fn label(self, i18n: &I18n) -> &str {
+        i18n.t(self.label_key())
     }
 }

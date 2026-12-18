@@ -93,6 +93,94 @@ pub fn opt_bool(args: &Map<String, Value>, key: &str) -> Result<bool, String> {
     }
 }
 
+pub fn opt_bool_default(
+    args: &Map<String, Value>,
+    key: &str,
+    default: bool,
+) -> Result<bool, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(format!("'{key}' must be a boolean")),
+    }
+}
+
+pub fn resolve_color_value(project: &mut VoxelProject, value: &Value) -> Result<u8, String> {
+    if let Some(index) = value.as_u64() {
+        if index > 255 {
+            return Err("Índice de color fuera de rango (0..=255)".to_string());
+        }
+        return Ok(index as u8);
+    }
+
+    let raw = value
+        .as_str()
+        .ok_or_else(|| "'color' debe ser un índice (0..=255) o una cadena '#rrggbb'".to_string())?
+        .trim();
+    let lower = raw.to_ascii_lowercase();
+    if lower == "none" || lower == "erase" || lower == "transparent" || lower == "0" {
+        return Ok(0);
+    }
+    if let Ok(index) = lower.parse::<u8>() {
+        return Ok(index);
+    }
+
+    let hex = raw.strip_prefix('#').unwrap_or(raw);
+    if (hex.len() != 6 && hex.len() != 8) || !hex.is_ascii() {
+        return Err(format!(
+            "Color hex inválido: '{raw}' (usa #rrggbb o #rrggbbaa)"
+        ));
+    }
+    let r = u8::from_str_radix(&hex[0..2], 16).map_err(|_| "Color hex inválido".to_string())?;
+    let g = u8::from_str_radix(&hex[2..4], 16).map_err(|_| "Color hex inválido".to_string())?;
+    let b = u8::from_str_radix(&hex[4..6], 16).map_err(|_| "Color hex inválido".to_string())?;
+    let a = if hex.len() == 8 {
+        u8::from_str_radix(&hex[6..8], 16).map_err(|_| "Color hex inválido".to_string())?
+    } else {
+        255
+    };
+    let rgba = [r, g, b, a];
+
+    for (i, entry) in project.palette.iter().enumerate().skip(1) {
+        if *entry == rgba {
+            return Ok(i as u8);
+        }
+    }
+    for (i, entry) in project.palette.iter_mut().enumerate().skip(1) {
+        if *entry == [0, 0, 0, 0] {
+            *entry = rgba;
+            return Ok(i as u8);
+        }
+    }
+    Err("La paleta está llena (255 colores)".to_string())
+}
+
+pub fn opt_color_arg(
+    project: &mut VoxelProject,
+    args: &Map<String, Value>,
+    key: &str,
+) -> Result<Option<u8>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => resolve_color_value(project, value).map(Some),
+    }
+}
+
+pub fn req_color_arg(
+    project: &mut VoxelProject,
+    args: &Map<String, Value>,
+    key: &str,
+) -> Result<u8, String> {
+    let Some(value) = args.get(key).filter(|v| !v.is_null()) else {
+        return Err(format!("'{key}' is required (palette index 1..=255 or '#rrggbb')"));
+    };
+    let idx = resolve_color_value(project, value)?;
+    if idx == 0 {
+        return Err(format!("'{key}' must not be 0/transparent"));
+    }
+    Ok(idx)
+}
+
 pub fn parse_coord(value: &Value) -> Result<VoxelCoord, String> {
     let arr = value
         .as_array()

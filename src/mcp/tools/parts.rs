@@ -1,39 +1,59 @@
 use super::helpers::{
-    is_descendant, ok, opt_array3, opt_f32_array3, opt_string, opt_u64, part_summary,
-    project_summary, resolve_part_id, resolve_part_index, unique_project_name, ToolResult,
+    ToolResult, is_descendant, ok, opt_array3, opt_f32_array3, opt_string, opt_u64, part_summary,
+    project_summary, resolve_part_id, resolve_part_index, unique_project_name,
 };
 use crate::application::studio_service::StudioService;
-use crate::domain::entities::voxel::VoxelPart;
+use crate::domain::entities::voxel::{MAX_PART_SIZE, VoxelPart};
 use serde_json::{Map, Value, json};
 
 pub fn tool_add_part(service: &mut StudioService, args: &Map<String, Value>) -> ToolResult {
+    execute_add_part(service, args, true)
+}
+
+pub(crate) fn execute_add_part(
+    service: &mut StudioService,
+    args: &Map<String, Value>,
+    manage_undo: bool,
+) -> ToolResult {
     let base = super::helpers::req_string(args, "name")?.to_string();
     if base.trim().is_empty() {
         return Err("'name' cannot be empty".to_string());
     }
     let size = opt_array3(args, "size")?.unwrap_or([32, 32, 32]);
-    if size.iter().any(|v| *v <= 0 || *v > i16::MAX as i32 + 1) {
-        return Err(format!(
-            "'size' must be between 1 and {}",
-            i16::MAX as i32 + 1
-        ));
+    if size.iter().any(|v| *v <= 0 || *v > MAX_PART_SIZE) {
+        return Err(format!("'size' must be between 1 and {MAX_PART_SIZE}"));
     }
     let offset = opt_f32_array3(args, "offset")?.unwrap_or([0.0; 3]);
-    let parent_id = opt_u64(args, "parent_id")?;
-    if let Some(parent_id) = parent_id {
-        if !service.project.parts.iter().any(|p| p.id == parent_id) {
-            return Err(format!("Parent part not found: id {parent_id}"));
-        }
-    }
+    let pivot = opt_f32_array3(args, "pivot")?;
+    let rotation_deg = opt_f32_array3(args, "rotation_deg")?;
+    let parent_name = opt_string(args, "parent")?;
+    let parent_id_arg = opt_u64(args, "parent_id")?;
+    let parent_id = if parent_name.is_some() || parent_id_arg.is_some() {
+        Some(resolve_part_id(
+            &service.project,
+            parent_name.as_deref(),
+            parent_id_arg,
+        )?)
+    } else {
+        None
+    };
 
-    service.push_undo();
+    if manage_undo {
+        service.push_undo();
+    }
     let name = unique_project_name(&service.project, base.trim());
     let id = service.project.next_part_id;
     service.project.next_part_id += 1;
     let mut part = VoxelPart::new(id, name, size);
     part.offset = offset;
-    if let Some(parent_id) = parent_id {
-        part.parent_id = Some(parent_id);
+    if let Some(p) = pivot {
+        part.pivot = p;
+    }
+    if let Some(r) = rotation_deg {
+        part.rotation_deg = r;
+    }
+    if let Some(pid) = parent_id {
+        part.parent_id = Some(pid);
     }
     service.project.parts.push(part);
     let idx = service.project.parts.len() - 1;
@@ -47,10 +67,29 @@ pub fn tool_add_part(service: &mut StudioService, args: &Map<String, Value>) -> 
 }
 
 pub fn tool_set_parent(service: &mut StudioService, args: &Map<String, Value>) -> ToolResult {
+    execute_set_parent(service, args, true)
+}
+
+pub(crate) fn execute_set_parent(
+    service: &mut StudioService,
+    args: &Map<String, Value>,
+    manage_undo: bool,
+) -> ToolResult {
     let part_name = opt_string(args, "part")?;
     let part_id = opt_u64(args, "part_id")?;
-    let parent_id = opt_u64(args, "parent_id")?;
+    let parent_name = opt_string(args, "parent")?;
+    let parent_id_arg = opt_u64(args, "parent_id")?;
     let child = resolve_part_id(&service.project, part_name.as_deref(), part_id)?;
+    let parent_id = if parent_name.is_some() || parent_id_arg.is_some() {
+        Some(resolve_part_id(
+            &service.project,
+            parent_name.as_deref(),
+            parent_id_arg,
+        )?)
+    } else {
+        None
+    };
+
     if Some(child) == parent_id {
         return Err("A part cannot be its own parent".to_string());
     }
@@ -74,9 +113,13 @@ pub fn tool_set_parent(service: &mut StudioService, args: &Map<String, Value>) -
             "project": project_summary(&service.project),
         }));
     }
-    service.push_undo();
+    if manage_undo {
+        service.push_undo();
+    }
     if !service.project.set_part_parent(child, parent_id) {
-        service.rollback_undo();
+        if manage_undo {
+            service.rollback_undo();
+        }
         return Err("Could not reparent part (cycle or missing parent)".to_string());
     }
     let child_part = service.project.part_by_id(child).cloned();
@@ -88,6 +131,14 @@ pub fn tool_set_parent(service: &mut StudioService, args: &Map<String, Value>) -
 }
 
 pub fn tool_transform_part(service: &mut StudioService, args: &Map<String, Value>) -> ToolResult {
+    execute_transform_part(service, args, true)
+}
+
+pub(crate) fn execute_transform_part(
+    service: &mut StudioService,
+    args: &Map<String, Value>,
+    manage_undo: bool,
+) -> ToolResult {
     let part_name = opt_string(args, "part")?;
     let part_id = opt_u64(args, "part_id")?;
     let offset = opt_f32_array3(args, "offset")?;
@@ -103,9 +154,13 @@ pub fn tool_transform_part(service: &mut StudioService, args: &Map<String, Value
             service.project.parts[idx].name
         ));
     }
-    service.push_undo();
+    if manage_undo {
+        service.push_undo();
+    }
     let Some(part) = service.project.parts.get_mut(idx) else {
-        service.rollback_undo();
+        if manage_undo {
+            service.rollback_undo();
+        }
         return Err("Part not found".to_string());
     };
     if let Some(v) = offset {

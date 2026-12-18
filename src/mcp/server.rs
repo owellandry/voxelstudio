@@ -110,9 +110,21 @@ pub fn handle_line(session: &mut McpSession, line: &str) -> Vec<Value> {
 
 /// Devuelve `None` para notificaciones (que no llevan `id`).
 pub fn handle_message(session: &mut McpSession, message: &Value) -> Option<Value> {
-    let method = message.get("method")?.as_str()?;
-    let id = message.get("id")?.clone();
-    let params = message
+    let Some(obj) = message.as_object() else {
+        return Some(protocol::error(
+            &Value::Null,
+            -32600,
+            "Invalid Request: expected JSON object",
+        ));
+    };
+    let id = obj.get("id").cloned();
+    let Some(method) = obj.get("method").and_then(Value::as_str) else {
+        return id.map(|req_id| {
+            protocol::error(&req_id, -32600, "Invalid Request: missing 'method' string")
+        });
+    };
+    let id = id?;
+    let params = obj
         .get("params")
         .filter(|p| !p.is_null())
         .cloned()
@@ -123,9 +135,11 @@ pub fn handle_message(session: &mut McpSession, message: &Value) -> Option<Value
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools::all_tools() })),
         "tools/call" => call_tool(session, &params),
-        "resources/list" => Ok(json!({ "resources": [] })),
+        "resources/list" => Ok(list_resources()),
+        "resources/read" => read_resource(session, &params),
         "resources/templates/list" => Ok(json!({ "resourceTemplates": [] })),
-        "prompts/list" => Ok(json!({ "prompts": [] })),
+        "prompts/list" => Ok(list_prompts()),
+        "prompts/get" => get_prompt(&params),
         "logging/setLevel" => Ok(json!({})),
         "completion/complete" => Ok(json!({
             "completion": { "values": [], "total": 0, "hasMore": false }
@@ -137,6 +151,184 @@ pub fn handle_message(session: &mut McpSession, message: &Value) -> Option<Value
         Ok(value) => protocol::response(&id, value),
         Err((code, message)) => protocol::error(&id, code, message),
     })
+}
+
+fn list_resources() -> Value {
+    json!({
+        "resources": [
+            {
+                "uri": "voxelstudio://guide",
+                "name": "VoxelStudio Modeling & Character Guide",
+                "description": "Coordinate axes, humanoid T-pose rigging, palette usage, batch sculpting, and preview/export workflow.",
+                "mimeType": "text/markdown"
+            },
+            {
+                "uri": "voxelstudio://palette",
+                "name": "Current Project Palette",
+                "description": "Live list of active colors in the current project with indices, #RRGGBB hex codes, RGBA channels, and semantic groups.",
+                "mimeType": "application/json"
+            }
+        ]
+    })
+}
+
+fn read_resource(session: &McpSession, params: &Value) -> Result<Value, (i64, String)> {
+    let uri = params
+        .get("uri")
+        .and_then(Value::as_str)
+        .ok_or((-32602, "Missing required parameter 'uri'".to_string()))?;
+
+    match uri {
+        "voxelstudio://guide" => Ok(json!({
+            "contents": [{
+                "uri": uri,
+                "mimeType": "text/markdown",
+                "text": modeling_guide_markdown()
+            }]
+        })),
+        "voxelstudio://palette" => {
+            let entries: Vec<Value> = session
+                .service
+                .project
+                .palette
+                .colors
+                .iter()
+                .enumerate()
+                .filter(|(idx, rgba)| *idx > 0 && rgba[3] > 0)
+                .map(|(idx, rgba)| {
+                    let group = crate::domain::entities::voxel::Palette::semantic_group(idx as u8);
+                    json!({
+                        "index": idx,
+                        "hex": format!("#{:02X}{:02X}{:02X}", rgba[0], rgba[1], rgba[2]),
+                        "rgba": rgba,
+                        "group": group
+                    })
+                })
+                .collect();
+            let text = serde_json::to_string_pretty(&json!({
+                "color_count": entries.len(),
+                "colors": entries
+            }))
+            .unwrap_or_else(|_| "{}".to_string());
+            Ok(json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": text
+                }]
+            }))
+        }
+        _ => Err((-32602, format!("Unknown resource URI: {uri}"))),
+    }
+}
+
+fn list_prompts() -> Value {
+    json!({
+        "prompts": [
+            {
+                "name": "create_character",
+                "description": "Guided workflow to create an articulated voxel character directly with MCP tools (without reading any source code).",
+                "arguments": [
+                    {
+                        "name": "description",
+                        "description": "Character brief (e.g. 'post-apocalyptic male survivor in T-pose with backpack and goggles')",
+                        "required": true
+                    },
+                    {
+                        "name": "pose",
+                        "description": "Optional pose: tpose, apose, or idle",
+                        "required": false
+                    },
+                    {
+                        "name": "theme",
+                        "description": "Optional theme: postapocalyptic, raider, survivor, scifi, knight, default",
+                        "required": false
+                    },
+                    {
+                        "name": "build",
+                        "description": "Optional build: male, female, athletic, heavy",
+                        "required": false
+                    }
+                ]
+            }
+        ]
+    })
+}
+
+fn get_prompt(params: &Value) -> Result<Value, (i64, String)> {
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or((-32602, "Missing required parameter 'name'".to_string()))?;
+
+    if name != "create_character" {
+        return Err((-32602, format!("Unknown prompt: {name}")));
+    }
+
+    let args = params.get("arguments").and_then(Value::as_object);
+    let description = args
+        .and_then(|a| a.get("description"))
+        .and_then(Value::as_str)
+        .unwrap_or("post-apocalyptic male character in T-pose");
+    let pose = args
+        .and_then(|a| a.get("pose"))
+        .and_then(Value::as_str)
+        .unwrap_or("tpose");
+    let theme = args
+        .and_then(|a| a.get("theme"))
+        .and_then(Value::as_str)
+        .unwrap_or("postapocalyptic");
+    let build = args
+        .and_then(|a| a.get("build"))
+        .and_then(Value::as_str)
+        .unwrap_or("male");
+
+    let text = format!(
+        "Create the following voxel character directly using VoxelStudio MCP tools (DO NOT read project source files):\n\
+         Brief: {description}\n\n\
+         Recommended steps:\n\
+         1. Call `voxel_generate_humanoid` with `build=\"{build}\"`, `pose=\"{pose}\"`, `theme=\"{theme}\"`, `height_voxels=48` (and optional `#rrggbb` color overrides matching the brief).\n\
+         2. Inspect `voxel_get_palette` or pass `#rrggbb` hex colors directly to `voxel_generate` / `voxel_batch` if you want extra accessories (e.g., helmet, canteen, shoulder armor, weapon holster, scar/beard edits) attached with `parent: \"Torso\"` or `parent: \"Cabeza\"`.\n\
+         3. Call `voxel_preview` to render an 8-view PNG and verify silhouette, symmetry, and contact points.\n\
+         4. Export with `voxel_export` (`.vxls`, `.vxst`, `.vox`, `.obj`, or `.ply`) when ready."
+    );
+
+    Ok(json!({
+        "description": "Create an articulated voxel character via VoxelStudio MCP tools",
+        "messages": [
+            {
+                "role": "user",
+                "content": {
+                    "type": "text",
+                    "text": text
+                }
+            }
+        ]
+    }))
+}
+
+fn modeling_guide_markdown() -> &'static str {
+    "# VoxelStudio MCP Modeling Guide\n\n\
+     Do NOT inspect repository source code to model assets; use the MCP tools below directly.\n\n\
+     ## 1. Coordinate System\n\
+     - `+Y`: Up\n\
+     - `+Z`: Front (character face / chest)\n\
+     - `-Z`: Back (backpack / spine)\n\
+     - `+X`: Character's Left / Viewport Right\n\
+     - `-X`: Character's Right / Viewport Left\n\n\
+     ## 2. Humanoid Characters (`voxel_generate_humanoid`)\n\
+     - Creates 6 rigged parts (`Torso`, `Cabeza`, `Brazo Izq`, `Brazo Der`, `Pierna Izq`, `Pierna Der`) with joint pivots and an `Idle` animation clip.\n\
+     - `pose`: `tpose` (horizontal arms along `+-X`), `apose` (arms lowered 35 deg), or `idle`.\n\
+     - `build`: `male`, `female`, `athletic`, `heavy`.\n\
+     - `theme`: `postapocalyptic`, `raider`, `survivor`, `scifi`, `knight`, `default`.\n\
+     - Color overrides (`skin_color`, `hair_color`, `shirt_color`, `pants_color`, `armor_color`, `boot_color`, `accent_color`) accept palette indices (`1..255`) or `#rrggbb` hex strings.\n\n\
+     ## 3. Custom Parts, Accessories & Atomic Batches\n\
+     - `voxel_get_palette`: Inspects active palette colors and can pre-register `#rrggbb` hex codes.\n\
+     - `voxel_generate` & `voxel_edit`: Accept `#rrggbb` colors directly. `voxel_generate` supports `offset`, `pivot`, `rotation_deg`, and `parent` / `parent_id`.\n\
+     - `voxel_batch`: Runs up to 100 `add_part`, `generate`, `edit`, `transform_part`, and `set_parent` operations atomically in a single undo step.\n\n\
+     ## 4. Visual Verification & Export\n\
+     - `voxel_preview`: Saves an 8-view PNG (top, bottom, front, back, left, right, two 3/4 views).\n\
+     - `voxel_export`: Saves `.vxls`, `.vxst`, `.vox`, `.obj` (+ `.mtl`), or `.ply`."
 }
 
 /// Traduce el resultado del registro de herramientas al formato MCP.
@@ -191,6 +383,8 @@ mod tests {
         assert_eq!(init.len(), 1);
         assert_eq!(init[0]["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(init[0]["result"]["serverInfo"]["name"], "voxelstudio-mcp");
+        assert!(init[0]["result"]["capabilities"]["resources"].is_object());
+        assert!(init[0]["result"]["capabilities"]["prompts"].is_object());
 
         // Las notificaciones no generan respuesta.
         assert!(handle_line(
@@ -212,10 +406,51 @@ mod tests {
     }
 
     #[test]
+    fn resources_and_prompts_are_served() {
+        let mut session = McpSession::new();
+        let res_list = handle_line(&mut session, r#"{"jsonrpc":"2.0","id":10,"method":"resources/list"}"#);
+        assert_eq!(res_list[0]["result"]["resources"].as_array().unwrap().len(), 2);
+
+        let res_read = handle_line(
+            &mut session,
+            r#"{"jsonrpc":"2.0","id":11,"method":"resources/read","params":{"uri":"voxelstudio://guide"}}"#,
+        );
+        assert!(res_read[0]["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("voxel_generate_humanoid"));
+
+        let res_pal = handle_line(
+            &mut session,
+            r#"{"jsonrpc":"2.0","id":12,"method":"resources/read","params":{"uri":"voxelstudio://palette"}}"#,
+        );
+        assert!(res_pal[0]["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("color_count"));
+
+        let prompt_list = handle_line(&mut session, r#"{"jsonrpc":"2.0","id":13,"method":"prompts/list"}"#);
+        assert_eq!(prompt_list[0]["result"]["prompts"][0]["name"], "create_character");
+
+        let prompt_get = handle_line(
+            &mut session,
+            r#"{"jsonrpc":"2.0","id":14,"method":"prompts/get","params":{"name":"create_character","arguments":{"description":"hombre postapocaliptico en tpose"}}}"#,
+        );
+        assert!(prompt_get[0]["result"]["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("voxel_generate_humanoid"));
+    }
+
+    #[test]
     fn malformed_json_and_unknown_methods() {
         let mut session = McpSession::new();
         let bad = handle_line(&mut session, "{no es json");
         assert_eq!(bad[0]["error"]["code"], -32700);
+
+        let invalid = handle_line(&mut session, r#"{"jsonrpc":"2.0","id":2}"#);
+        assert_eq!(invalid[0]["error"]["code"], -32600);
+        assert_eq!(invalid[0]["id"], 2);
 
         let unknown = handle_line(&mut session, r#"{"jsonrpc":"2.0","id":3,"method":"foo/bar"}"#);
         assert_eq!(unknown[0]["error"]["code"], -32601);

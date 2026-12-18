@@ -1,5 +1,5 @@
 use crate::domain::entities::animation::{AnimationClip, PartKeyframe, PartTrack};
-use crate::domain::entities::voxel::{MAX_PART_SIZE, VoxelPart, VoxelProject};
+use crate::domain::entities::voxel::{MAX_PART_SIZE, MAX_PROJECT_VOXELS, VoxelPart, VoxelProject};
 use crate::shared::types::Interpolation;
 use flate2::Compression;
 use flate2::read::DeflateDecoder;
@@ -131,6 +131,13 @@ pub fn encode_vxls(project: &VoxelProject) -> Result<Vec<u8>, String> {
 
         let mut runs: Vec<(i16, i16, i16, u8, u8)> = Vec::new();
         for (p, c) in sorted {
+            let (Ok(px), Ok(py), Ok(pz)) = (
+                i16::try_from(p[0]),
+                i16::try_from(p[1]),
+                i16::try_from(p[2]),
+            ) else {
+                continue;
+            };
             if let Some(last) = runs.last_mut() {
                 let next_x = last.0 as i32 + last.4 as i32;
                 if last.1 as i32 == p[1]
@@ -143,7 +150,7 @@ pub fn encode_vxls(project: &VoxelProject) -> Result<Vec<u8>, String> {
                     continue;
                 }
             }
-            runs.push((p[0] as i16, p[1] as i16, p[2] as i16, c, 1));
+            runs.push((px, py, pz, c, 1));
         }
 
         raw.extend_from_slice(&(runs.len() as u32).to_le_bytes());
@@ -245,6 +252,7 @@ pub fn decode_vxls(bytes: &[u8]) -> Result<VoxelProject, String> {
         return Err(format!("Demasiadas partes en .vxls: {parts_len}"));
     }
     let mut parts = Vec::with_capacity(parts_len);
+    let mut total_decoded_voxels = 0usize;
     for _ in 0..parts_len {
         let id = read_u64(&mut cur)?;
         let parent_id = if read_u8(&mut cur)? != 0 {
@@ -279,9 +287,21 @@ pub fn decode_vxls(bytes: &[u8]) -> Result<VoxelProject, String> {
             let z = read_i16(&mut cur)? as i32;
             let c = read_u8(&mut cur)?;
             let run_len = read_u8(&mut cur)? as i32;
+            if c == 0 || run_len == 0 {
+                continue;
+            }
             for dx in 0..run_len {
-                if c != 0 {
-                    voxels.insert([x + dx, y, z], c);
+                let px = x + dx;
+                if px < 0 || px >= size[0] || y < 0 || y >= size[1] || z < 0 || z >= size[2] {
+                    continue;
+                }
+                if voxels.insert([px, y, z], c).is_none() {
+                    total_decoded_voxels += 1;
+                    if total_decoded_voxels > MAX_PROJECT_VOXELS {
+                        return Err(format!(
+                            "El archivo .vxls supera el límite de {MAX_PROJECT_VOXELS} vóxeles"
+                        ));
+                    }
                 }
             }
         }

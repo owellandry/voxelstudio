@@ -56,7 +56,7 @@ mod private {
     use std::path::PathBuf;
 
     pub(super) struct NativeRuntimeSpec {
-        pub window_title: &'static str,
+        pub window_title: String,
         pub initial_size: [f32; 2],
         pub min_size: [f32; 2],
         pub depth_bits: u8,
@@ -67,8 +67,9 @@ mod private {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
+        let i18n = crate::shared::i18n::I18n::load();
         NativeRuntimeSpec {
-            window_title: "VoxelStudio — Modelado y Animación Voxel 3D",
+            window_title: i18n.t("app.window_title").to_string(),
             initial_size: [1380.0, 860.0],
             min_size: [960.0, 600.0],
             depth_bits: 24,
@@ -79,7 +80,7 @@ mod private {
 
 /// Contexto de arranque ensamblado para `main.rs` sin exponer el módulo `private`.
 pub struct KernelBootContext {
-    pub window_title: &'static str,
+    pub window_title: String,
     pub initial_size: [f32; 2],
     pub min_size: [f32; 2],
     pub depth_bits: u8,
